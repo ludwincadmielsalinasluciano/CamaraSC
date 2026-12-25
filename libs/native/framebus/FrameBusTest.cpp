@@ -75,6 +75,16 @@ CASE("un escritor nuevo continúa la cuenta del anterior") {
 
 CASE("abrir un bus que no existe no falla feo") { CHECK(SharedRegion::open(L"Local\\CamaraSC.NoExiste") == nullptr); }
 
+CASE("no usa una memoria con su nombre que hizo otro programa") {
+    const auto wanted = spec(L"taken");
+    const HANDLE other = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 1, wanted.name.c_str());
+    CHECK(other != nullptr);
+    CHECK(SharedRegion::create(wanted) == nullptr);
+    CHECK(SharedRegion::open(wanted.name) == nullptr);
+    CloseHandle(other);
+    CHECK(SharedRegion::create(wanted) != nullptr);
+}
+
 CASE("el pedido de tamaño y las señales de vida llegan al escritor") {
     auto region = SharedRegion::create(spec(L"ask"));
     FrameBusWriter writer(region);

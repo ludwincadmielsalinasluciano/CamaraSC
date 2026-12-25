@@ -126,9 +126,13 @@ CASE("se puede abrir y cerrar muchas veces") {
 }
 
 int main() {
+    // Con permisos de administrador, como en GitHub, la cámara usaría la memoria global, que es la del servicio de Windows.
+    // Aquí se prueba como la abre un programa común: con ese nombre ocupado por otra cosa, usa siempre la suya.
+    const HANDLE taken = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 1, bus::kVirtualCamera);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     MFStartup(MF_VERSION);
     const int result = camarasc::testing::runAll();
     MFShutdown();
+    if (taken) CloseHandle(taken);
     return result;
 }

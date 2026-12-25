@@ -52,7 +52,13 @@ jobs:
       - name: Pruebas que no necesitan tarjeta de video
         shell: pwsh
         run: |
-          ./native-build/bin/framebus-test.exe
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./native-build/bin/virtual-camera-test.exe
-          exit $LASTEXITCODE
+          foreach ($test in 'framebus-test', 'virtual-camera-test') {
+            $output = & "./native-build/bin/$test.exe"
+            $code = $LASTEXITCODE
+            $output
+            if ($code -ne 0) {
+              # Así la falla se lee en el resumen, sin abrir el registro.
+              "::error title=${test} (código $code)::" + (($output | Select-String -CaseSensitive 'no se cumple|FALLA') -join '%0A')
+              exit $code
+            }
+          }
