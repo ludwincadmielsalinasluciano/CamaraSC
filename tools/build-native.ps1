@@ -14,6 +14,10 @@ function Find-Tool([string]$name) {
     throw "No se encontró '$name'. Instálalo con winget (CMake, Ninja, LLVM-MinGW)."
 }
 
+# La carpeta de LLVM-MinGW. Se busca por un programa que solo trae él: puede haber otro clang++ antes en el PATH, como el
+# de Visual Studio, y con ese no compila.
+function Find-Compiler { Split-Path (Find-Tool "x86_64-w64-mingw32-clang++") }
+
 function Invoke-Checked([string]$program, [string[]]$arguments) {
     & $program @arguments
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -23,9 +27,9 @@ if (-not (Test-Path (Join-Path $root "third_party\_deps\ffmpeg"))) { & (Join-Pat
 
 $cmake = Find-Tool "cmake"
 if (-not (Test-Path (Join-Path $build "build.ninja"))) {
-    $clang = Find-Tool "clang++"
+    $compiler = Find-Compiler
     Invoke-Checked $cmake @("-S", $root, "-B", $build, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
-        "-DCMAKE_CXX_COMPILER=$clang", "-DCMAKE_C_COMPILER=$(Join-Path (Split-Path $clang) 'clang.exe')",
+        "-DCMAKE_CXX_COMPILER=$(Join-Path $compiler 'clang++.exe')", "-DCMAKE_C_COMPILER=$(Join-Path $compiler 'clang.exe')",
         "-DCMAKE_MAKE_PROGRAM=$(Find-Tool 'ninja')")
 }
 Invoke-Checked $cmake @("--build", $build, "--target", $Target)
@@ -35,9 +39,10 @@ if ($Test) {
 if ($Lint) {
     $sources = Get-ChildItem (Join-Path $root "services"), (Join-Path $root "adapters"), (Join-Path $root "libs\native") -Recurse -Include *.cpp, *.h |
         ForEach-Object FullName
-    Invoke-Checked (Find-Tool "clang-format") (@("--dry-run", "--Werror") + $sources)
+    $compiler = Find-Compiler
+    Invoke-Checked (Join-Path $compiler "clang-format.exe") (@("--dry-run", "--Werror") + $sources)
     # Las pruebas pueden tener funciones largas y repetidas: se revisa lo demás, cuatro archivos a la vez.
-    $tidy = Find-Tool "clang-tidy"
+    $tidy = Join-Path $compiler "clang-tidy.exe"
     $jobs = $sources | Where-Object { $_ -like "*.cpp" -and $_ -notlike "*Test.cpp" -and $_ -notlike "*\tests\*" } | ForEach-Object {
         while (@(Get-Job -State Running).Count -ge 4) { Start-Sleep -Milliseconds 50 }
         Start-Job -ArgumentList $tidy, $build, $_ {
