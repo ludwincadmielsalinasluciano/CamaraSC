@@ -1,0 +1,168 @@
+package com.camarasc.phone.app
+
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
+import android.os.SystemClock
+import android.util.Log
+import android.view.Surface
+import com.camarasc.contracts.CameraSettings
+import com.camarasc.contracts.PairingUri
+import com.camarasc.contracts.VideoConfig
+import com.camarasc.phone.adapters.CameraCatalog
+import com.camarasc.phone.adapters.CameraRig
+import com.camarasc.phone.adapters.Microphone
+import com.camarasc.phone.adapters.QrReader
+import com.camarasc.phone.adapters.VideoEncoder
+import com.camarasc.phone.adapters.VideoPlan
+import com.camarasc.phonelink.CaptureClock
+import com.camarasc.phonelink.PhoneSession
+import com.camarasc.phonelink.uprightRotation
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Qué debe estar encendido ahora. */
+class Wanted(
+    /** Ya ajustados a lo que este teléfono puede. */
+    val settings: CameraSettings,
+    /** Dónde dibujar en la pantalla del teléfono; nulo si la app no se ve. */
+    val preview: Surface?,
+    val scanning: Boolean,
+    /** A quién mandarle el video y el sonido; nulo si a nadie. */
+    val listener: PhoneSession?,
+)
+
+/**
+ * Cámara, compresor, micrófono y lector de códigos. [arrange] deja encendido justo lo que hace falta.
+ * Se usa siempre desde el hilo de [onLoop].
+ */
+class CapturePipeline(
+    manager: CameraManager,
+    private val catalog: CameraCatalog,
+    private val onLoop: (() -> Unit) -> Unit,
+    private val events: Events,
+) : VideoEncoder.Listener {
+    interface Events {
+        fun onScanned(invitation: PairingUri)
+
+        fun onEncoderRejected(plan: VideoPlan)
+    }
+
+    private val rig = CameraRig(manager, catalog)
+    private var cameraId = ""
+    private var deviceDegrees = 0
+    private var qrReader: QrReader? = null
+    private var microphone: Microphone? = null
+    private var videoParameters: ByteArray? = null
+    private val framesSent = AtomicInteger()
+
+    @Volatile private var captureClock = CaptureClock()
+
+    @Volatile private var encoder: VideoEncoder? = null
+
+    @Volatile private var listener: PhoneSession? = null
+
+    fun arrange(wanted: Wanted) {
+        listener = wanted.listener
+        cameraId = wanted.settings.cameraId
+        if (wanted.scanning && qrReader == null) qrReader = QrReader(events::onScanned)
+        val retiredReader = qrReader.takeUnless { wanted.scanning }?.also { qrReader = null }
+        val retiredEncoder = replaceEncoder(wanted.settings.takeIf { wanted.listener != null })
+        rig.use(wanted.settings, listOfNotNull(wanted.preview, qrReader?.surface, encoder?.surface)) {
+            retiredReader?.close()
+            retiredEncoder?.close()
+        }
+        arrangeMicrophone(wanted = encoder != null && wanted.settings.microphone)
+    }
+
+    fun requestKeyframe() = encoder?.requestKeyframe()
+
+    fun setBitrate(kbps: Int) = encoder?.setBitrate(kbps)
+
+    /** El teléfono se giró: la PC endereza la imagen, y el compresor sigue igual. */
+    fun turnTo(degrees: Int) {
+        deviceDegrees = degrees
+        describeVideo()
+    }
+
+    /** Cuadros mandados desde la última pregunta. */
+    fun takeFrameCount(): Int = framesSent.getAndSet(0)
+
+    override fun onParameters(
+        encoder: VideoEncoder,
+        parameters: ByteArray,
+    ) = onLoop {
+        if (encoder !== this.encoder) return@onLoop
+        videoParameters = parameters
+        describeVideo()
+        encoder.requestKeyframe()
+    }
+
+    override fun onFrame(
+        encoder: VideoEncoder,
+        frame: ByteArray,
+        captureUs: Long,
+        keyframe: Boolean,
+    ) {
+        if (encoder !== this.encoder) return // Ya hay otro compresor: este cuadro confundiría a la PC.
+        val sinceBootUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US
+        listener?.sendVideo(frame, captureClock.toPhoneClock(captureUs, PhoneSession.clockUs(), sinceBootUs), keyframe)
+        framesSent.incrementAndGet()
+    }
+
+    /** Deja el compresor que piden [settings] y entrega el anterior, que la cámara todavía puede estar usando. */
+    private fun replaceEncoder(settings: CameraSettings?): VideoEncoder? {
+        val previous = encoder
+        if (settings != null && previous?.plan == VideoPlan.of(settings)) {
+            previous.setBitrate(settings.effectiveBitrateKbps())
+            return null
+        }
+        videoParameters = null
+        captureClock = CaptureClock()
+        encoder = settings?.let(::openEncoder)
+        return previous
+    }
+
+    private fun openEncoder(settings: CameraSettings): VideoEncoder? {
+        val plan = VideoPlan.of(settings)
+        val problem =
+            try {
+                return VideoEncoder(plan, settings.effectiveBitrateKbps(), this)
+            } catch (failure: IOException) {
+                failure
+            } catch (failure: IllegalStateException) {
+                failure
+            } catch (failure: IllegalArgumentException) {
+                failure
+            }
+        Log.e("CamaraSC", "El compresor no abrió con $plan", problem)
+        events.onEncoderRejected(plan)
+        return null
+    }
+
+    private fun arrangeMicrophone(wanted: Boolean) {
+        if (wanted == (microphone != null)) return
+        microphone?.close()
+        microphone = null
+        if (!wanted) return
+        listener?.send(Microphone.config)
+        microphone = Microphone { samples, timeUs -> listener?.sendAudio(samples, timeUs) }
+    }
+
+    private fun describeVideo() {
+        val parameters = videoParameters ?: return
+        val plan = encoder?.plan ?: return
+        val traits = catalog.characteristics(cameraId)
+        val rotation =
+            uprightRotation(
+                sensorDegrees = traits.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0,
+                deviceDegrees = deviceDegrees,
+                facesUser = traits.get(CameraCharacteristics.LENS_FACING) == CameraMetadata.LENS_FACING_FRONT,
+            )
+        listener?.send(VideoConfig(plan.codec, rotation, plan.width, plan.height, parameters))
+    }
+
+    private companion object {
+        const val NS_PER_US = 1_000L
+    }
+}

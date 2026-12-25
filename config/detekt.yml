@@ -1,0 +1,34 @@
+# Reglas de la casa, encima de las que detekt trae de fábrica.
+complexity:
+  LongMethod:
+    allowedLines: 30
+  LargeClass:
+    allowedLines: 250
+  LongParameterList:
+    ignoreDefaultParameters: true
+    ignoreAnnotated: ['Composable']
+  TooManyFunctions:
+    allowedFunctionsPerClass: 16
+    allowedFunctionsPerFile: 16
+    allowedFunctionsPerInterface: 12
+    ignorePrivate: true
+
+style:
+  MagicNumber:
+    ignoreAnnotated: ['Composable']
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+    ignoreNamedArgument: true
+    ignoreEnums: true
+    excludes: ['**/*Test/**', '**/test/**']
+  ReturnCount:
+    max: 4
+    excludeGuardClauses: true
+  MaxLineLength:
+    maxLineLength: 140
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable', 'Test']
+  MatchingDeclarationName:
+    active: false

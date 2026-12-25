@@ -1,0 +1,11 @@
+{
+  "type": "phone.status",
+  "status": {
+    "batteryPercent": 82,
+    "charging": true,
+    "thermal": "normal",
+    "fps": 29.9,
+    "bitrateKbps": 11800,
+    "droppedFrames": 0
+  }
+}

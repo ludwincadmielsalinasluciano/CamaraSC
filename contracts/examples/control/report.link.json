@@ -1,0 +1,16 @@
+{
+  "type": "report.link",
+  "phones": [
+    {
+      "id": "a34-7f3c",
+      "name": "Galaxy A34",
+      "source": 2,
+      "connected": true,
+      "transport": "usb"
+    }
+  ],
+  "pairing": {
+    "expiresAtMs": 1798160000000,
+    "invitations": []
+  }
+}

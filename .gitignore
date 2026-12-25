@@ -1,0 +1,26 @@
+# Gradle y Kotlin
+.gradle/
+.kotlin/
+build/
+local.properties
+
+# Nativo
+native-build/
+third_party/_deps/
+*.exe
+*.dll
+*.obj
+*.pdb
+
+# IDE y sistema
+hs_err_pid*.log
+.idea/
+*.iml
+.vscode/
+Thumbs.db
+desktop.ini
+
+# Android
+*.apk
+*.aab
+captures/

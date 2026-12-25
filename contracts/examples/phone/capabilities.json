@@ -1,0 +1,46 @@
+{
+  "type": "capabilities",
+  "capabilities": {
+    "cameras": [
+      {
+        "id": "0",
+        "name": "Principal",
+        "facing": "back",
+        "sizes": [
+          {
+            "width": 1920,
+            "height": 1080,
+            "maxFps": 60
+          },
+          {
+            "width": 1280,
+            "height": 720,
+            "maxFps": 60
+          }
+        ],
+        "minZoom": 1.0,
+        "maxZoom": 10.0,
+        "maxFocusDistance": 10.0,
+        "minIso": 50,
+        "maxIso": 3200,
+        "minShutterUs": 100,
+        "maxShutterUs": 100000,
+        "minCompensation": -20,
+        "maxCompensation": 20,
+        "compensationStep": 0.1,
+        "whiteBalances": [
+          "auto",
+          "daylight",
+          "cloudy"
+        ],
+        "torch": true,
+        "stabilization": true
+      }
+    ],
+    "codecs": [
+      "h264",
+      "hevc"
+    ],
+    "microphone": true
+  }
+}

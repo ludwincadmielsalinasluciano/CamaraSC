@@ -1,0 +1,27 @@
+# Reglas de PLAN.md para C++: funciones cortas, sin errores callados y sin copias de más.
+Checks: >
+  -*,
+  bugprone-*,
+  performance-*,
+  readability-function-size,
+  readability-function-cognitive-complexity,
+  readability-misleading-indentation,
+  readability-redundant-*,
+  modernize-use-override,
+  modernize-use-nullptr,
+  modernize-loop-convert,
+  cppcoreguidelines-init-variables,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-exception-escape,
+  -bugprone-signed-bitwise,
+  -bugprone-invalid-enum-default-initialization,
+  -readability-redundant-inline-specifier,
+  -performance-enum-size
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(services|adapters|libs)[/\\].*\.h$'
+CheckOptions:
+  readability-function-size.LineThreshold: 40
+  readability-function-cognitive-complexity.Threshold: 15
+  # RETURN_IF_FAILED cuenta como una sola instrucción.
+  readability-function-cognitive-complexity.IgnoreMacros: true

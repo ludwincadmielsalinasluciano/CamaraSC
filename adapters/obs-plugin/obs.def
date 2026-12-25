@@ -1,0 +1,12 @@
+; Funciones de OBS que usa el plugin. Con esta lista se crea la librería de enlace,
+; porque OBS solo la publica para Visual Studio.
+LIBRARY "obs.dll"
+EXPORTS
+    obs_module_load_locale
+    obs_register_source_s
+    obs_source_output_audio
+    obs_source_output_video
+    obs_source_set_async_unbuffered
+    text_lookup_destroy
+    text_lookup_getstr
+    video_format_get_parameters_for_format

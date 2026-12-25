@@ -1,0 +1,1 @@
+{"type":"camera.apply","settings":{"cameraId":"0","width":1920,"height":1080,"fps":30,"codec":"h264","bitrateKbps":12000,"zoom":1.5,"autoFocus":false,"focusDistance":2.0,"autoExposure":false,"exposureCompensation":0,"iso":200,"shutterUs":16666,"whiteBalance":"daylight","torch":false,"stabilization":true,"microphone":true}}

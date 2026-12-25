@@ -1,0 +1,95 @@
+{
+  "type": "state",
+  "revision": 12,
+  "state": {
+    "closing": false,
+    "output": {
+      "width": 1280,
+      "height": 720
+    },
+    "view": {
+      "mirror": true,
+      "rotation": 90,
+      "zoom": 2.0,
+      "panX": 0.5,
+      "panY": -0.25,
+      "fit": "contain"
+    },
+    "activePhone": "a34-7f3c",
+    "phones": [
+      {
+        "id": "otro",
+        "name": "Otro",
+        "source": 1,
+        "connected": true,
+        "transport": "wifi"
+      },
+      {
+        "id": "a34-7f3c",
+        "name": "Galaxy A34",
+        "source": 2,
+        "connected": true,
+        "transport": "usb",
+        "capabilities": {
+          "cameras": [],
+          "codecs": [
+            "h264"
+          ],
+          "microphone": true
+        },
+        "status": {
+          "batteryPercent": 82,
+          "charging": true,
+          "thermal": "normal",
+          "fps": 29.9,
+          "bitrateKbps": 11800,
+          "droppedFrames": 0
+        }
+      }
+    ],
+    "pairing": {
+      "expiresAtMs": 1798160000000,
+      "invitations": [
+        {
+          "label": "Wi-Fi",
+          "uri": "camarasc://pair?v=1&host=192.168.1.20&port=9960&pin=ab12&code=482913"
+        }
+      ]
+    },
+    "engine": {
+      "fps": 30.0,
+      "workMs": 3.1,
+      "latencyMs": 61.0,
+      "dropped": 0,
+      "width": 1920,
+      "height": 1080,
+      "decoder": "H.264 (tarjeta de video)",
+      "waitingKeyframe": false,
+      "obsInUse": true,
+      "virtualCameraInUse": false
+    },
+    "services": [
+      {
+        "name": "link",
+        "running": true,
+        "restarts": 0
+      },
+      {
+        "name": "engine",
+        "running": true,
+        "restarts": 0
+      }
+    ],
+    "cameras": {
+      "a34-7f3c": {
+        "cameraId": "0",
+        "width": 1920,
+        "height": 1080,
+        "fps": 30
+      }
+    },
+    "forgotten": [
+      "viejo"
+    ]
+  }
+}

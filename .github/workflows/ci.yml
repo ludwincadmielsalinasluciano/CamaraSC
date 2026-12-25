@@ -1,0 +1,55 @@
+name: Revisión
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kotlin:
+    name: Kotlin y Android
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Reglas y pruebas
+        run: ./gradlew --continue ktlintCheck detekt check -x :end-to-end:test
+      - name: App de Android
+        run: ./gradlew :phone:assembleDebug
+
+  nativo:
+    name: Motor, plugin de OBS y cámara virtual
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: third_party/_deps
+          key: nativo-${{ hashFiles('tools/fetch-native-deps.ps1') }}
+      - name: LLVM-MinGW y Ninja
+        shell: pwsh
+        run: |
+          winget install --id MartinStorsjo.LLVM-MinGW.UCRT --accept-source-agreements --accept-package-agreements --disable-interactivity
+          winget install --id Ninja-build.Ninja --accept-source-agreements --accept-package-agreements --disable-interactivity
+      - name: Compilar y revisar el código
+        shell: pwsh
+        run: ./tools/build-native.ps1 -Lint
+      # Las pruebas que dibujan usan la tarjeta de video, y las máquinas de GitHub no tienen una.
+      - name: Pruebas que no necesitan tarjeta de video
+        shell: pwsh
+        run: |
+          ./native-build/bin/framebus-test.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./native-build/bin/virtual-camera-test.exe
+          exit $LASTEXITCODE

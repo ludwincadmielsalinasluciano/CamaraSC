@@ -1,0 +1,10 @@
+# Mismo ancho que en Kotlin (.editorconfig).
+BasedOnStyle: Google
+IndentWidth: 4
+AccessModifierOffset: -4
+ColumnLimit: 140
+SortIncludes: Never
+AllowShortFunctionsOnASingleLine: All
+DerivePointerAlignment: false
+PointerAlignment: Left
+AttributeMacros: [STDMETHODCALLTYPE]

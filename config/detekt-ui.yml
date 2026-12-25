@@ -1,0 +1,8 @@
+style:
+  MagicNumber:
+    active: false
+complexity:
+  LongParameterList:
+    active: false
+  LongMethod:
+    allowedLines: 45
