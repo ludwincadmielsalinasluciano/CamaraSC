@@ -37,6 +37,24 @@ class FakePhone(
     @Volatile private var session: PhoneSession? = null
     private val video = VideoStream()
     private val tone = ToneStream()
+    private val events =
+        object : PhoneSession.Listener {
+            override fun onWelcome(welcome: PhoneMessage.Welcome) {
+                computer = computer.after(welcome, SavedComputer.USB_HOST)
+                session?.send(PhoneMessage.Describe(capabilities))
+                session?.send(PhoneMessage.Status(PhoneStatus(batteryPercent = 82, charging = true)))
+            }
+
+            override fun onCamera(settings: CameraSettings) {
+                camera = settings.fittedTo(capabilities)
+            }
+
+            override fun onKeyframeWanted() = video.requestKeyframe()
+
+            override fun onBitrate(kbps: Int) = Unit
+        }
+
+    // Al final: estos hilos usan todo lo de arriba en cuanto arrancan.
     private val workers =
         listOf(
             thread(name = "conexion") { keepConnected() },
@@ -71,23 +89,6 @@ class FakePhone(
             metronome.await(if (current == null || settings == null) IDLE_US else send(current, settings))
         }
     }
-
-    private val events =
-        object : PhoneSession.Listener {
-            override fun onWelcome(welcome: PhoneMessage.Welcome) {
-                computer = computer.after(welcome, SavedComputer.USB_HOST)
-                session?.send(PhoneMessage.Describe(capabilities))
-                session?.send(PhoneMessage.Status(PhoneStatus(batteryPercent = 82, charging = true)))
-            }
-
-            override fun onCamera(settings: CameraSettings) {
-                camera = settings.fittedTo(capabilities)
-            }
-
-            override fun onKeyframeWanted() = video.requestKeyframe()
-
-            override fun onBitrate(kbps: Int) = Unit
-        }
 
     private companion object {
         const val RETRY_MS = 500L

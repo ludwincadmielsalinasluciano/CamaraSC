@@ -44,6 +44,9 @@ val copyBundledFiles =
     }
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(copyBundledFiles) }
 
+// Compose no vigila esos archivos: sin esto, un motor nuevo no entraba al programa armado ni al instalador.
+tasks.matching { it.name.endsWith("DistributableImpl") }.configureEach { inputs.files(copyBundledFiles).withPropertyName("recursos") }
+
 tasks.withType<Test>().configureEach {
     systemProperty("camarasc.native", nativeFolder.asFile.path)
 }

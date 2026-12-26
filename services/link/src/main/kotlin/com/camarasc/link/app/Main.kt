@@ -21,6 +21,7 @@ import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.logging.Logger
 
 private const val PHONE_PORT = 9960
 private const val ENGINE_PIPE = """\\.\pipe\CamaraSC.Media"""
@@ -30,6 +31,18 @@ private const val SECRET_BYTES = 16
 
 /** Por dónde escuchar a los teléfonos. Las pruebas usan solo la propia PC, para no pedir permiso al firewall. */
 private fun listenAddress(): InetAddress = InetAddress.getByName(System.getenv("CAMARASC_LISTEN") ?: "0.0.0.0")
+
+/** Las pruebas no usan el cable: invitarían al teléfono de verdad que esté conectado. */
+private fun usesCable() = System.getenv("CAMARASC_USB") != "no"
+
+private fun inviteByCable(
+    service: LinkService,
+    adb: AdbServer,
+    log: Logger,
+): AdbUsbPhones {
+    val inviter = UsbInviter(service, PHONE_PORT)
+    return AdbUsbPhones(AdbClient(), adb, log, inviter::onPlugged).also(inviter::use)
+}
 
 private fun newSecret(): String =
     Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(SECRET_BYTES).also(SecureRandom()::nextBytes))
@@ -59,15 +72,14 @@ fun runLink(nativeFolder: Path?) {
     val doorway = identity.openServer(listenAddress(), PHONE_PORT)
     val server = PhoneServer(doorway, book, computerName(), { LanAddresses.list().map { it.ip } }, log, service::serve)
     server.start()
-    val usb = UsbInviter(service, PHONE_PORT)
     val adb = AdbServer(AdbServer.findProgram(nativeFolder), folder.adbOwnership, log)
-    val usbPhones = AdbUsbPhones(AdbClient(), adb, log, usb::onPlugged).also(usb::use)
+    val usbPhones = if (usesCable()) inviteByCable(service, adb, log) else null
     val ticker = startTicker(service, pipe, control, closing)
 
     closing.await()
     ticker.shutdownNow()
     // El puerto se suelta después de cerrar adb: así el próximo `link` no alcanza a usar un adb que ya se va.
-    listOf(usbPhones, server, control, pipe).forEach(AutoCloseable::close)
+    listOfNotNull(usbPhones, server, control, pipe).forEach(AutoCloseable::close)
 }
 
 private fun startTicker(

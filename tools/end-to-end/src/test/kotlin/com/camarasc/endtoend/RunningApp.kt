@@ -89,6 +89,7 @@ class RunningApp : AutoCloseable {
         val builder = ProcessBuilder(command).inheritIO()
         builder.environment()[DataFolder.ENVIRONMENT] = folder.root.toString()
         builder.environment()["CAMARASC_LISTEN"] = "127.0.0.1" // Para que Windows no pregunte por el firewall.
+        builder.environment()["CAMARASC_USB"] = "no" // Para no invitar al teléfono de verdad que esté conectado.
         return builder.start()
     }
 
