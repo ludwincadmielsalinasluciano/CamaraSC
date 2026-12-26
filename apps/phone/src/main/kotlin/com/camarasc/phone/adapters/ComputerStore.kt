@@ -23,7 +23,16 @@ class ComputerStore(
             } catch (_: SerializationException) {
                 null
             }
+
+        @Synchronized
         set(value) = preferences.edit { putString(COMPUTER, value?.let { json.encodeToString(SavedComputer.serializer(), it) }) }
+
+    /**
+     * Olvida la PC que rechazó a este teléfono. Falso si mientras tanto llegó otra invitación: el rechazo era para los
+     * datos viejos, y la nueva todavía no se prueba.
+     */
+    @Synchronized
+    fun forget(rejected: SavedComputer): Boolean = (computer == rejected).also { if (it) computer = null }
 
     /** Un número al azar: identifica esta instalación sin decir nada del teléfono ni de su dueño. */
     val deviceId: String

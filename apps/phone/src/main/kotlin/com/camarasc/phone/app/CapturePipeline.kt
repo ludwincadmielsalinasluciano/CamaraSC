@@ -32,6 +32,11 @@ class Wanted(
     val listener: PhoneSession?,
 )
 
+class VideoOutput(
+    val frames: Int,
+    val bytes: Int,
+)
+
 /**
  * Cámara, compresor, micrófono y lector de códigos. [arrange] deja encendido justo lo que hace falta.
  * Se usa siempre desde el hilo de [onLoop].
@@ -55,6 +60,7 @@ class CapturePipeline(
     private var microphone: Microphone? = null
     private var videoParameters: ByteArray? = null
     private val framesSent = AtomicInteger()
+    private val bytesSent = AtomicInteger()
 
     @Volatile private var captureClock = CaptureClock()
 
@@ -85,8 +91,8 @@ class CapturePipeline(
         describeVideo()
     }
 
-    /** Cuadros mandados desde la última pregunta. */
-    fun takeFrameCount(): Int = framesSent.getAndSet(0)
+    /** El video que salió del compresor desde la última pregunta. */
+    fun takeOutput() = VideoOutput(framesSent.getAndSet(0), bytesSent.getAndSet(0))
 
     override fun onParameters(
         encoder: VideoEncoder,
@@ -108,6 +114,7 @@ class CapturePipeline(
         val sinceBootUs = SystemClock.elapsedRealtimeNanos() / NS_PER_US
         listener?.sendVideo(frame, captureClock.toPhoneClock(captureUs, PhoneSession.clockUs(), sinceBootUs), keyframe)
         framesSent.incrementAndGet()
+        bytesSent.addAndGet(frame.size)
     }
 
     /** Deja el compresor que piden [settings] y entrega el anterior, que la cámara todavía puede estar usando. */

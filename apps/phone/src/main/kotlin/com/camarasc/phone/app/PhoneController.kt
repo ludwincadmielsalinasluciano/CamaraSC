@@ -89,10 +89,13 @@ class PhoneController(
 
     /**
      * Una invitación que llegó de fuera: por el cable, o de otra app de este teléfono. Si no es la PC de siempre
-     * se pregunta, porque aceptarla es darle la cámara y el micrófono.
+     * se pregunta, porque aceptarla es darle la cámara y el micrófono. Si vuelve la de siempre, la pregunta que hubiera
+     * de otra ya no viene al caso.
      */
     fun offer(invitation: PairingUri) {
-        if (store.computer?.pin == invitation.pin) accept(invitation) else screen.update { it.copy(offer = invitation) }
+        val known = store.computer?.pin == invitation.pin
+        screen.update { it.copy(offer = invitation.takeUnless { known }) }
+        if (known) accept(invitation)
     }
 
     fun answerOffer(accepted: Boolean) {
@@ -168,7 +171,7 @@ class PhoneController(
     private fun endSession() {
         session = null
         instructed = false
-        pipeline.takeFrameCount()
+        pipeline.takeOutput()
     }
 
     private fun followTurn() = onLoop { pipeline.turnTo(sensors.orientation) }
@@ -204,10 +207,12 @@ class PhoneController(
 
     private fun sendStatus() {
         val connected = session ?: return
-        val fps = pipeline.takeFrameCount()
-        screen.update { it.copy(fps = fps) }
-        val status = sensors.status().copy(fps = fps.toFloat(), droppedFrames = connected.droppedFrames)
-        connected.send(PhoneMessage.Status(status.copy(bitrateKbps = screen.value.settings.effectiveBitrateKbps())))
+        val output = pipeline.takeOutput()
+        screen.update { it.copy(fps = output.frames) }
+        // Se informa cada segundo: los bits que salieron son ya los bits por segundo.
+        val kbps = output.bytes * Byte.SIZE_BITS / BITS_PER_KILOBIT
+        val status = sensors.status().copy(fps = output.frames.toFloat(), bitrateKbps = kbps, droppedFrames = connected.droppedFrames)
+        connected.send(PhoneMessage.Status(status))
     }
 
     private fun explain(reason: Rejection) =
@@ -220,5 +225,6 @@ class PhoneController(
     private companion object {
         const val STATUS_EVERY_MS = 1_000L
         const val UNUSED_LIMIT_TICKS = 120
+        const val BITS_PER_KILOBIT = 1_000
     }
 }

@@ -36,6 +36,9 @@ class CameraRig(
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
 
+    /** Quien atiende la cámara de ahora. Los avisos de una anterior ya no cuentan. */
+    private var opened: DeviceEvents? = null
+
     /** Hay algo a medias: se sigue cuando la cámara avise. */
     private var busy = false
     private var retired = mutableListOf<() -> Unit>()
@@ -74,7 +77,8 @@ class CameraRig(
     private fun open(id: String) =
         attempt {
             busy = true
-            manager.openCamera(id, deviceEvents, handler)
+            val events = DeviceEvents().also { opened = it }
+            manager.openCamera(id, events, handler)
         }
 
     private fun connect(target: Wiring) =
@@ -102,22 +106,30 @@ class CameraRig(
         }
 
     private fun shutDown() {
+        opened = null
         device?.close()
         device = null
         session = null
         wired = null
     }
 
-    /** Otra app puede quitarnos la cámara en cualquier momento: se vuelve a intentar en un rato. */
+    /**
+     * Otra app puede quitarnos la cámara en cualquier momento: se vuelve a intentar en un rato. Android avisa hasta dos
+     * veces del mismo tropiezo, así que solo hay un reintento pendiente.
+     */
     private fun recover(reason: String) {
         Log.w(TAG, "Cámara interrumpida: $reason")
         shutDown()
         busy = true
-        handler.postDelayed({
+        handler.removeCallbacks(retry)
+        handler.postDelayed(retry, RETRY_MS)
+    }
+
+    private val retry =
+        Runnable {
             busy = false
             advance()
-        }, RETRY_MS)
-    }
+        }
 
     private fun attempt(action: () -> Unit) {
         try {
@@ -131,27 +143,29 @@ class CameraRig(
         }
     }
 
-    private val deviceEvents =
-        object : CameraDevice.StateCallback() {
-            override fun onOpened(camera: CameraDevice) {
-                device = camera
-                busy = false
-                advance()
-            }
-
-            override fun onDisconnected(camera: CameraDevice) {
-                camera.close()
-                recover("la tomó otra app")
-            }
-
-            override fun onError(
-                camera: CameraDevice,
-                error: Int,
-            ) {
-                camera.close()
-                recover("error $error")
-            }
+    private inner class DeviceEvents : CameraDevice.StateCallback() {
+        override fun onOpened(camera: CameraDevice) {
+            if (opened !== this) return camera.close()
+            device = camera
+            busy = false
+            advance()
         }
+
+        override fun onDisconnected(camera: CameraDevice) = lose(camera, "la tomó otra app")
+
+        override fun onError(
+            camera: CameraDevice,
+            error: Int,
+        ) = lose(camera, "error $error")
+
+        private fun lose(
+            camera: CameraDevice,
+            reason: String,
+        ) {
+            camera.close()
+            if (opened === this) recover(reason)
+        }
+    }
 
     private inner class SessionEvents(
         private val target: Wiring,

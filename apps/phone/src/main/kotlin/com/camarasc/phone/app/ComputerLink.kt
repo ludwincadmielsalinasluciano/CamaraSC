@@ -74,24 +74,24 @@ class ComputerLink(
         current = session
         val end = session.run()
         if (listener.welcomed) events.onDisconnected()
-        if (end is SessionEnd.Rejected) {
-            store.computer = null
-            events.onRejected(end.reason)
-        }
+        if (end is SessionEnd.Rejected && store.forget(listener.computer)) events.onRejected(end.reason)
     }
 
     private inner class Welcoming(
         private val host: String,
-        private val computer: SavedComputer,
+        computer: SavedComputer,
     ) : PhoneSession.Listener by events.media {
+        /** Lo que se sabe de la PC con la que se habla. */
+        var computer = computer
+            private set
         lateinit var session: PhoneSession
         var welcomed = false
             private set
 
         override fun onWelcome(welcome: PhoneMessage.Welcome) {
             welcomed = true
-            val known = computer.after(welcome, host).also { store.computer = it }
-            events.onConnected(session, known, byCable = host == SavedComputer.USB_HOST)
+            computer = computer.after(welcome, host).also { store.computer = it }
+            events.onConnected(session, computer, byCable = host == SavedComputer.USB_HOST)
         }
     }
 

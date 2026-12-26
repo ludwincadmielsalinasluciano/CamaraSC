@@ -3,6 +3,7 @@ package com.camarasc.phone.adapters
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
 import android.media.MediaCodec
 import android.media.MediaCodecList
 import android.media.MediaFormat
@@ -44,9 +45,9 @@ class CameraCatalog(
         name: String,
     ): CameraDescription {
         val zoom = zoomRange()
-        val manual = hasManualSensor()
-        val iso = get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE).takeIf { manual }
-        val shutter = get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE).takeIf { manual }
+        val manualExposure = hasManualExposure()
+        val iso = get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE).takeIf { manualExposure }
+        val shutter = get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE).takeIf { manualExposure }
         val compensation = get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
         return CameraDescription(
             id = id,
@@ -55,7 +56,7 @@ class CameraCatalog(
             sizes = videoSizes(),
             minZoom = zoom.start,
             maxZoom = zoom.endInclusive,
-            maxFocusDistance = get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE).takeIf { manual } ?: 0f,
+            maxFocusDistance = get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE).takeIf { hasManualFocus() } ?: 0f,
             minIso = iso?.lower ?: 0,
             maxIso = iso?.upper ?: 0,
             minShutterUs = (shutter?.lower ?: 0) / NS_PER_US,
@@ -72,7 +73,20 @@ class CameraCatalog(
     private fun CameraCharacteristics.isOrdinary() =
         CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE in abilities() && videoSizes().isNotEmpty()
 
-    private fun CameraCharacteristics.hasManualSensor() = CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR in abilities()
+    /**
+     * Se pregunta por cada control y no por la capacidad MANUAL_SENSOR, que los exige todos juntos: el Galaxy A34
+     * obedece estos y no la anuncia.
+     */
+    private fun CameraCharacteristics.hasManualExposure() =
+        CameraMetadata.CONTROL_AE_MODE_OFF in modes(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES) &&
+            CaptureRequest.SENSOR_EXPOSURE_TIME in availableCaptureRequestKeys &&
+            CaptureRequest.SENSOR_SENSITIVITY in availableCaptureRequestKeys
+
+    private fun CameraCharacteristics.hasManualFocus() =
+        CameraMetadata.CONTROL_AF_MODE_OFF in modes(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) &&
+            CaptureRequest.LENS_FOCUS_DISTANCE in availableCaptureRequestKeys
+
+    private fun CameraCharacteristics.modes(key: CameraCharacteristics.Key<IntArray>) = get(key) ?: IntArray(0)
 
     private fun CameraCharacteristics.abilities() = get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
 
