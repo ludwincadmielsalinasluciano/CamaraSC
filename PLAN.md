@@ -1,19 +1,19 @@
 # CamaraSC: plan
 
-Fecha: 2026-12-24. En construcción: Fase 1.
+Fecha: 2026-12-24. En construcción: Fase 1. Estado al 2026-12-25.
 
 ## Estado
 
 | Pieza | Hecha | Probada con | Falta probar |
 |---|---|---|---|
-| `control` y `link` | Sí | Procesos reales y teléfono simulado | Un teléfono real, por cable y por WiFi |
-| `engine` | Sí | Video H.264 y HEVC real en la tarjeta de video | Una hora seguida |
-| Ventana (`studio`) | Sí | Programa armado, con video en vivo del teléfono simulado | Uso diario |
-| App de Android | Sí | Compila y pasa la revisión de Android | **Todo lo demás:** nunca se ha abierto en un teléfono |
+| `control` y `link` | Sí | Un teléfono real, por cable y por WiFi, con cortes provocados | El código QR con un teléfono real |
+| `engine` | Sí | Video real, también con la tarjeta de video ocupada | OBS abierto a la vez |
+| Ventana (`studio`) | Sí | Programa armado, con video en vivo | Uso diario |
+| App de Android | Sí | Galaxy A34 (Android 17): lentes, controles, sonido y cortes | Otros teléfonos |
 | Plugin de OBS | Sí | Un OBS simulado | OBS de verdad (prueba 0.3) |
 | Cámara virtual | Sí | Dentro de un programa de prueba | Registrarla en Windows (prueba 0.2) |
 
-Las pruebas de la Fase 0 que piden teléfono u OBS (0.1 a 0.4) siguen pendientes. Después de Android y Windows vienen iPhone, iPad y Mac.
+Mediciones con el teléfono real: [M-002](docs/DECISIONS.md). El retraso por cable (prueba 0.1) es de 107 ms hasta la salida para OBS; falta medirlo dentro de OBS y compararlo con Camo. Después de Android y Windows vienen iPhone, iPad y Mac.
 
 ## 1. Qué es
 

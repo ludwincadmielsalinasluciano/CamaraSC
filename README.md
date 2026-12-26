@@ -4,7 +4,7 @@ Tu teléfono Android como cámara de la PC: para transmitir con OBS, o para Zoom
 
 La imagen viaja por cable USB o por WiFi, cifrada, y nunca sale de tu red. En la PC eliges lente, zoom, enfoque, exposición, espejo, giro y encuadre.
 
-> **Estado:** Fase 1 en construcción. Funciona completa con un teléfono simulado; falta probarla con un teléfono real y con OBS. Qué está probado y qué no: [PLAN.md](PLAN.md#estado).
+> **Estado:** Fase 1 en construcción. Funciona con un teléfono real por cable y por WiFi; falta probarla con OBS y registrar la cámara virtual. Qué está probado y qué no: [PLAN.md](PLAN.md#estado).
 
 ## Usarla
 
