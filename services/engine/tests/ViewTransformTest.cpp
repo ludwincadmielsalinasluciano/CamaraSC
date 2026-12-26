@@ -42,10 +42,17 @@ CASE("el giro del teléfono y el del usuario se suman") {
 }
 
 CASE("llenar recorta los lados que sobran") {
-    const auto transform = makeTransform(kTall, 0, kWide, {});
+    const auto transform = makeTransform(kTall, 0, kWide, {.fit = Fit::Fill});
     const float visible = 1080.0F / (1920.0F * 1920.0F / 1080.0F);
     CHECK(lands(transform, {0, 0}, {0, 0.5F - visible / 2}));
     CHECK(lands(transform, {1, 1}, {1, 0.5F + visible / 2}));
+}
+
+CASE("de fábrica se ve completa la toma de un teléfono de pie") {
+    const auto transform = makeTransform(kWide, 90, kWide, {});
+    const float side = (1920.0F - 1080.0F * 1080.0F / 1920.0F) / 2 / 1920.0F;  // Lo que ocupa cada franja negra.
+    CHECK(lands(transform, {side, 0}, {0, 1}) && lands(transform, {1 - side, 0}, {0, 0}));
+    CHECK(lands(transform, {side, 1}, {1, 1}) && lands(transform, {1 - side, 1}, {1, 0}));
 }
 
 CASE("contener muestra todo y deja fondo") {

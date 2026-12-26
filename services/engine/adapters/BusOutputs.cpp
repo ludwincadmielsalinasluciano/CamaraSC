@@ -59,12 +59,18 @@ bool BusOutputs::publishNv12(FrameBusWriter& writer, Compositor& compositor, Siz
 }
 
 void BusOutputs::publishPreview(Compositor& compositor, Size output, FrameTime time) {
+    if (pendingPreview_) {
+        if (!compositor.takeBgra(small_)) return;
+        preview_->publish(*pendingPreview_, small_.data());
+        pendingPreview_.reset();
+    }
     const auto now = std::chrono::steady_clock::now();
     if (!preview_->readerIsAlive() || now < nextPreview_) return;
     nextPreview_ = now + kPreviewInterval;
     const Size size = previewSize(output);
-    if (!compositor.readBgra(size, small_)) return;
-    preview_->publish(describe(size, size.width * 4, FrameFormat::Bgra, small_.size(), time), small_.data());
+    if (compositor.startBgra(size)) {
+        pendingPreview_ = describe(size, size.width * 4, FrameFormat::Bgra, size_t{size.width} * size.height * 4, time);
+    }
 }
 
 void BusOutputs::publishAudio(const protocol::AudioConfig& config, std::span<const uint8_t> samples, FrameTime time) {

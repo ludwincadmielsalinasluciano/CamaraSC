@@ -43,7 +43,7 @@ struct Color {
     }
 };
 // BT.709, rango limitado.
-constexpr Color kRed{63, 102, 240}, kGreen{173, 42, 26}, kBlue{32, 240, 118}, kWhite{235, 128, 128};
+constexpr Color kRed{63, 102, 240}, kGreen{173, 42, 26}, kBlue{32, 240, 118}, kWhite{235, 128, 128}, kBlack{16, 128, 128};
 
 class CapturedOutputs final : public FrameOutputs {
 public:
@@ -83,8 +83,8 @@ struct Rig {
     CapturedOutputs outputs;
     Engine engine{decoder, *compositor, outputs};
 
-    void send(PacketType type, const Bytes& payload, uint8_t flags = 0, int64_t timeUs = 0, size_t backlog = 0) {
-        engine.onPacket({type, flags, kSource, static_cast<uint32_t>(payload.size()), timeUs}, payload, backlog);
+    void send(PacketType type, const Bytes& payload, uint8_t flags = 0, int64_t timeUs = 0, bool moreVideo = false) {
+        engine.onPacket({type, flags, kSource, static_cast<uint32_t>(payload.size()), timeUs}, payload, moreVideo);
     }
     void configure(uint8_t codec, uint8_t rotation = 0) { send(PacketType::VideoConfig, {codec, 0, rotation, 0, 128, 2, 104, 1}); }
     void play(const std::vector<Bytes>& frames) {
@@ -123,18 +123,23 @@ CASE("HEVC: sin retraso y con los mismos colores") {
     CHECK(rig.outputs.at(0.25F, 0.25F).isLike(kRed) && rig.outputs.at(0.75F, 0.75F).isLike(kWhite));
 }
 
-CASE("espejo y giro llegan a la imagen final") {
+CASE("el espejo llega a la imagen final") {
     Rig rig;
     rig.engine.apply(onAir({.mirror = true}));
     rig.configure(1);
     rig.play(h264());
     CHECK(rig.outputs.at(0.25F, 0.25F).isLike(kGreen));
+}
 
-    Rig turned;
-    turned.engine.apply(onAir());
-    turned.configure(1, 90);
-    turned.play(h264());
-    CHECK(turned.outputs.at(0.25F, 0.25F).isLike(kBlue) && turned.outputs.at(0.75F, 0.25F).isLike(kRed));
+CASE("con el teléfono de pie se ve la toma completa, entre franjas negras") {
+    Rig rig;
+    rig.engine.apply(onAir());
+    rig.configure(1, 90);
+    rig.play(h264());
+    // La toma ocupa del 34 % al 66 % del ancho: se mira cerca de sus cuatro esquinas.
+    CHECK(rig.outputs.at(0.37F, 0.05F).isLike(kBlue) && rig.outputs.at(0.63F, 0.05F).isLike(kRed));
+    CHECK(rig.outputs.at(0.37F, 0.95F).isLike(kWhite) && rig.outputs.at(0.63F, 0.95F).isLike(kGreen));
+    CHECK(rig.outputs.at(0.25F, 0.5F).isLike(kBlack) && rig.outputs.at(0.75F, 0.5F).isLike(kBlack));
 }
 
 CASE("girar el teléfono a media transmisión no corta el video") {
@@ -153,7 +158,7 @@ CASE("no dibuja un cuadro si detrás ya espera otro") {
     rig.engine.apply(onAir());
     rig.configure(1);
     rig.send(PacketType::VideoFrame, h264()[0], camarasc::protocol::kKeyframeFlag);
-    rig.send(PacketType::VideoFrame, h264()[1], 0, 1, 1'000'000);
+    rig.send(PacketType::VideoFrame, h264()[1], 0, 1, true);
     rig.send(PacketType::VideoFrame, h264()[2], 0, 2);
     CHECK(rig.outputs.frames == 2 && rig.outputs.lastTime.captureUs == 2);
     CHECK(rig.engine.takeStatus(nowUs()).rate.dropped == 1);

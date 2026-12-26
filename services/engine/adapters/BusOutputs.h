@@ -1,6 +1,7 @@
 #pragma once
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "framebus/FrameBus.h"
@@ -23,6 +24,7 @@ public:
 private:
     BusOutputs() = default;
     bool publishNv12(FrameBusWriter& writer, Compositor& compositor, Size size, FrameTime time);
+    /// Va un cuadro atrás de las demás salidas: así la ventana nunca hace esperar a la transmisión.
     void publishPreview(Compositor& compositor, Size output, FrameTime time);
     void followCamera();
 
@@ -34,6 +36,7 @@ private:
     std::vector<uint8_t> small_;
     Size readySize_;  ///< Tamaño del NV12 que ya está en `video_` para este cuadro.
     std::chrono::steady_clock::time_point nextPreview_;
+    std::optional<FrameInfo> pendingPreview_;  ///< La vista previa que se pidió y todavía no se recoge.
 };
 
 }  // namespace camarasc::engine

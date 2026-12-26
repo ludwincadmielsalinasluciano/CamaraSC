@@ -6,6 +6,7 @@ import com.camarasc.contracts.Capabilities
 import com.camarasc.contracts.CaptureSize
 import com.camarasc.contracts.ControlMessage
 import com.camarasc.contracts.EngineStatus
+import com.camarasc.contracts.Fit
 import com.camarasc.contracts.OutputSettings
 import com.camarasc.contracts.Phone
 import com.camarasc.contracts.Role
@@ -37,6 +38,11 @@ class ReducerTest {
                 .toAppState()
         assertEquals(ViewSettings(rotation = 270, zoom = 8f, panX = -1f, panY = 1f), state.view)
         assertEquals(OutputSettings(1280, 3840), state.output)
+    }
+
+    @Test
+    fun `de fábrica no se recorta la toma del teléfono`() {
+        assertEquals(Fit.CONTAIN, ControlState().toAppState().view.fit)
     }
 
     @Test

@@ -16,7 +16,8 @@ public:
     bool compose(const DecodedFrame& frame, const ViewTransform& transform, Size output) override;
     bool composeStandby(Size output) override;
     bool readNv12(Size size, std::vector<uint8_t>& out) override;
-    bool readBgra(Size size, std::vector<uint8_t>& out) override;
+    bool startBgra(Size size) override;
+    bool takeBgra(std::vector<uint8_t>& out) override;
 
 private:
     explicit D3dCompositor(const D3dDevice& gpu) : gpu_(gpu) {}

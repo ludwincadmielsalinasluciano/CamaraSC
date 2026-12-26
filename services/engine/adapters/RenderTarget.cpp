@@ -34,7 +34,7 @@ size_t RenderTarget::rowBytes() const {
     }
 }
 
-bool RenderTarget::read(ID3D11Device* device, ID3D11DeviceContext* context, uint8_t* target) {
+bool RenderTarget::startReading(ID3D11Device* device, ID3D11DeviceContext* context) {
     if (!readable_) {
         D3D11_TEXTURE2D_DESC description{};
         texture_->GetDesc(&description);
@@ -44,8 +44,13 @@ bool RenderTarget::read(ID3D11Device* device, ID3D11DeviceContext* context, uint
         if (FAILED(device->CreateTexture2D(&description, nullptr, &readable_))) return false;
     }
     context->CopyResource(readable_.Get(), texture_.Get());
+    return true;
+}
+
+bool RenderTarget::finishReading(ID3D11DeviceContext* context, uint8_t* target, Patience patience) {
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(context->Map(readable_.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+    const UINT flags = patience == Patience::OnlyIfReady ? D3D11_MAP_FLAG_DO_NOT_WAIT : 0;
+    if (!readable_ || FAILED(context->Map(readable_.Get(), 0, D3D11_MAP_READ, flags, &mapped))) return false;
     const size_t bytes = rowBytes();
     for (size_t row = 0; row < size_.height; ++row) {
         std::memcpy(target + row * bytes, static_cast<const uint8_t*>(mapped.pData) + row * mapped.RowPitch, bytes);

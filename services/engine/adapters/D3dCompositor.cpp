@@ -84,14 +84,21 @@ bool D3dCompositor::readNv12(Size size, std::vector<uint8_t>& out) {
     if (!draw(chroma_, {size.width / 2, size.height / 2}, toChroma_.Get(), composed_.view())) return false;
     const size_t lumaBytes = size_t{size.width} * size.height;
     out.resize(lumaBytes * 3 / 2);
-    return luma_.read(gpu_.device.Get(), gpu_.context.Get(), out.data()) &&
-           chroma_.read(gpu_.device.Get(), gpu_.context.Get(), out.data() + lumaBytes);
+    auto* context = gpu_.context.Get();
+    return luma_.startReading(gpu_.device.Get(), context) && chroma_.startReading(gpu_.device.Get(), context) &&
+           luma_.finishReading(context, out.data()) && chroma_.finishReading(context, out.data() + lumaBytes);
 }
 
-bool D3dCompositor::readBgra(Size size, std::vector<uint8_t>& out) {
+bool D3dCompositor::startBgra(Size size) {
     if (!draw(preview_, size, copyImage_.Get(), composed_.view())) return false;
-    out.resize(size_t{size.width} * size.height * 4);
-    return preview_.read(gpu_.device.Get(), gpu_.context.Get(), out.data());
+    if (!preview_.startReading(gpu_.device.Get(), gpu_.context.Get())) return false;
+    gpu_.context->Flush();  // Que la tarjeta empiece ya: nadie va a esperarla.
+    return true;
+}
+
+bool D3dCompositor::takeBgra(std::vector<uint8_t>& out) {
+    out.resize(size_t{preview_.size().width} * preview_.size().height * 4);
+    return preview_.finishReading(gpu_.context.Get(), out.data(), RenderTarget::Patience::OnlyIfReady);
 }
 
 bool D3dCompositor::uploadFrame(const DecodedFrame& frame, Size& stored) {

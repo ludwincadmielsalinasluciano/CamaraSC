@@ -41,8 +41,10 @@ public:
     virtual bool composeStandby(Size output) = 0;
     /// NV12 sin relleno entre renglones.
     virtual bool readNv12(Size size, std::vector<uint8_t>& out) = 0;
-    /// BGRA sin relleno entre renglones.
-    virtual bool readBgra(Size size, std::vector<uint8_t>& out) = 0;
+    /// Pide la imagen en BGRA sin detenerse a esperarla.
+    virtual bool startBgra(Size size) = 0;
+    /// La última que se pidió, sin relleno entre renglones. Falso si la tarjeta de video no ha terminado.
+    virtual bool takeBgra(std::vector<uint8_t>& out) = 0;
 };
 
 }  // namespace camarasc::engine

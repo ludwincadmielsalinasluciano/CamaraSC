@@ -49,7 +49,8 @@ data class ViewSettings(
     val zoom: Float = 1f,
     val panX: Float = 0f,
     val panY: Float = 0f,
-    val fit: Fit = Fit.FILL,
+    /** De fábrica se ve la toma completa: con el teléfono de pie, llenar una salida horizontal deja solo un tercio. */
+    val fit: Fit = Fit.CONTAIN,
 )
 
 @Serializable

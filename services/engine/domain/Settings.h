@@ -13,7 +13,7 @@ struct View {
     float zoom = 1.0F;
     float panX = 0.0F;  ///< De -1 (borde izquierdo) a 1 (derecho).
     float panY = 0.0F;
-    Fit fit = Fit::Fill;
+    Fit fit = Fit::Contain;
     bool operator==(const View&) const = default;
 };
 

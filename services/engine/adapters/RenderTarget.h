@@ -15,8 +15,11 @@ public:
 
     /// Crea la imagen, o la vuelve a crear si cambió el tamaño.
     bool prepare(ID3D11Device* device, Size size);
-    /// Copia la imagen a `target`, renglón por renglón y sin relleno.
-    bool read(ID3D11Device* device, ID3D11DeviceContext* context, uint8_t* target);
+    /// Leer va en dos pasos, para pedir varias imágenes y esperar a la tarjeta de video una sola vez.
+    bool startReading(ID3D11Device* device, ID3D11DeviceContext* context);
+    enum class Patience { Wait, OnlyIfReady };
+    /// Copia lo pedido a `target`, renglón por renglón y sin relleno. Falso si todavía no está listo.
+    bool finishReading(ID3D11DeviceContext* context, uint8_t* target, Patience patience = Patience::Wait);
 
     ID3D11RenderTargetView* target() const { return target_.Get(); }
     ID3D11ShaderResourceView* view() const { return view_.Get(); }

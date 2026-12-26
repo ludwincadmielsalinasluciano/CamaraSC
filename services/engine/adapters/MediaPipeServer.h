@@ -13,8 +13,8 @@ namespace camarasc::engine {
 /// Recibe de `link` los paquetes de video y audio por una tubería local.
 class MediaPipeServer {
 public:
-    /// `backlog`: bytes que ya esperan detrás de este paquete. Sirve para saber si vamos atrasados.
-    using OnPacket = std::function<void(const protocol::PacketHeader&, std::span<const uint8_t> payload, size_t backlog)>;
+    /// `moreVideo`: detrás de este paquete ya espera otro cuadro, así que vamos atrasados.
+    using OnPacket = std::function<void(const protocol::PacketHeader&, std::span<const uint8_t> payload, bool moreVideo)>;
 
     MediaPipeServer(std::wstring name, OnPacket onPacket);
     ~MediaPipeServer();

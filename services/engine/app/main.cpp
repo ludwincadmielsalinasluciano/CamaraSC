@@ -58,7 +58,7 @@ int run() {
         closing = settings->closing;
     });
     const MediaPipeServer media(kMediaPipe,
-                                [&](const auto& header, auto payload, size_t backlog) { engine.onPacket(header, payload, backlog); });
+                                [&](const auto& header, auto payload, bool moreVideo) { engine.onPacket(header, payload, moreVideo); });
 
     std::puts("engine: listo");
     std::fflush(stdout);

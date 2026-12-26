@@ -10,7 +10,7 @@ constexpr int64_t kStandbyEveryUs = 500'000;
 constexpr double kUsPerMs = 1000.0;
 }  // namespace
 
-void Engine::onPacket(const protocol::PacketHeader& header, std::span<const uint8_t> payload, size_t backlog) {
+void Engine::onPacket(const protocol::PacketHeader& header, std::span<const uint8_t> payload, bool moreVideo) {
     using protocol::PacketType;
     const std::lock_guard guard(lock_);
     Source& source = sources_[header.source];
@@ -18,7 +18,7 @@ void Engine::onPacket(const protocol::PacketHeader& header, std::span<const uint
         case PacketType::VideoConfig:
             return onVideoConfig(header.source, payload);
         case PacketType::VideoFrame:
-            return onVideoFrame(header, payload, backlog);
+            return onVideoFrame(header, payload, moreVideo);
         case PacketType::AudioConfig:
             source.audio = protocol::parseAudioConfig(payload);
             return;
@@ -49,7 +49,7 @@ void Engine::onVideoConfig(uint16_t source, std::span<const uint8_t> payload) {
     if (isActive(source) && !sameStream) restartDecoder();
 }
 
-void Engine::onVideoFrame(const protocol::PacketHeader& header, std::span<const uint8_t> payload, size_t backlog) {
+void Engine::onVideoFrame(const protocol::PacketHeader& header, std::span<const uint8_t> payload, bool moreVideo) {
     const Source& source = sources_[header.source];
     if (!isActive(header.source) || !source.video) return;
     if (!decoderReady_) decoderReady_ = decoder_.open(*source.video);
@@ -58,9 +58,8 @@ void Engine::onVideoFrame(const protocol::PacketHeader& header, std::span<const 
 
     const int64_t startedUs = nowUs();
     // Si detrás ya espera otro cuadro, este se descomprime (los siguientes lo necesitan) pero no se dibuja.
-    const bool late = backlog > payload.size() + protocol::kHeaderBytes;
     const bool decoded = decoder_.decode(payload, header.timeUs, [&](const DecodedFrame& frame) {
-        if (late)
+        if (moreVideo)
             rate_.drop();
         else
             onDecoded(frame, source.video->rotation, source.clockOffsetUs, startedUs);

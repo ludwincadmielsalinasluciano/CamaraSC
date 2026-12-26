@@ -18,7 +18,8 @@ file(GLOB FFMPEG_DLLS ${FFMPEG}/bin/avcodec-*.dll ${FFMPEG}/bin/avutil-*.dll ${F
 add_custom_command(TARGET engine POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${FFMPEG_DLLS} $<TARGET_FILE_DIR:engine>)
 
-add_executable(engine-test tests/ViewTransformTest.cpp tests/StateJsonTest.cpp tests/PipelineTest.cpp tests/main.cpp)
+add_executable(engine-test tests/ViewTransformTest.cpp tests/StateJsonTest.cpp tests/MediaPipeTest.cpp
+    tests/PipelineTest.cpp tests/main.cpp)
 target_link_libraries(engine-test PRIVATE csc_engine)
 target_compile_definitions(engine-test PRIVATE CSC_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data"
     CSC_CONTRACT_EXAMPLES="${CMAKE_SOURCE_DIR}/contracts/examples/control")

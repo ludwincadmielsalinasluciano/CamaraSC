@@ -3,12 +3,15 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
+#include <cstring>
 
 namespace camarasc::engine {
 
 namespace {
 constexpr DWORD kPipeBufferBytes = 4 * 1024 * 1024;
 constexpr DWORD kRetryMs = 500;
+constexpr DWORD kPeekBytes = 8 * 1024;
 
 /// Una operación asíncrona con su propio aviso.
 class Operation {
@@ -26,9 +29,17 @@ HANDLE createPipe(const std::wstring& name) {
                             PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, kPipeBufferBytes, 0, nullptr);
 }
 
-size_t waitingBytes(HANDLE pipe) {
-    DWORD available = 0;
-    return PeekNamedPipe(pipe, nullptr, 0, nullptr, &available, nullptr) ? available : 0;
+/// Mira lo que espera en la tubería sin sacarlo. Entre dos cuadros suele haber audio, que no cuenta como atraso.
+bool videoIsWaiting(HANDLE pipe) {
+    std::array<uint8_t, kPeekBytes> waiting{};
+    DWORD seen = 0;
+    if (!PeekNamedPipe(pipe, waiting.data(), kPeekBytes, &seen, nullptr, nullptr)) return false;
+    protocol::PacketHeader header{};
+    for (size_t at = 0; at + sizeof(header) <= seen; at += sizeof(header) + header.length) {
+        std::memcpy(&header, waiting.data() + at, sizeof(header));
+        if (header.type == protocol::PacketType::VideoFrame) return true;
+    }
+    return false;
 }
 }  // namespace
 
@@ -70,7 +81,7 @@ void MediaPipeServer::receive(void* pipe) {
         if (header.length > protocol::kMaxPayloadBytes) return;
         payload.resize(header.length);
         if (!readExactly(pipe, payload.data(), payload.size())) return;
-        onPacket_(header, payload, waitingBytes(pipe));
+        onPacket_(header, payload, header.type == protocol::PacketType::VideoFrame && videoIsWaiting(pipe));
     }
 }
 

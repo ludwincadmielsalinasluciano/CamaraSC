@@ -21,7 +21,7 @@ View parseView(const json& view) {
     parsed.zoom = view.value("zoom", parsed.zoom);
     parsed.panX = view.value("panX", parsed.panX);
     parsed.panY = view.value("panY", parsed.panY);
-    parsed.fit = view.value("fit", "fill") == "contain" ? Fit::Contain : Fit::Fill;
+    parsed.fit = view.value("fit", "contain") == "fill" ? Fit::Fill : Fit::Contain;
     return parsed;
 }
 
