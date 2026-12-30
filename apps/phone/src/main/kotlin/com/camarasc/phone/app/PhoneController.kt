@@ -7,6 +7,7 @@ import android.os.HandlerThread
 import android.view.Surface
 import com.camarasc.contracts.CameraSettings
 import com.camarasc.contracts.PairingUri
+import com.camarasc.contracts.PhoneIssue
 import com.camarasc.contracts.PhoneMessage
 import com.camarasc.contracts.Rejection
 import com.camarasc.phone.adapters.CameraCatalog
@@ -15,6 +16,7 @@ import com.camarasc.phone.adapters.PhoneSensors
 import com.camarasc.phone.adapters.VideoPlan
 import com.camarasc.phonelink.PhoneSession
 import com.camarasc.phonelink.SavedComputer
+import com.camarasc.phonelink.SpeedWatch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -37,9 +39,11 @@ class PhoneController(
     val state: StateFlow<PhoneState> = screen
 
     private var link: ComputerLink? = null
-    private var preview: Surface? = null
+
+    @Volatile private var preview: Surface? = null
     private var session: PhoneSession? = null
     private var unusedTicks = 0
+    private val speed = SpeedWatch()
 
     /** La PC ya dijo cómo quiere la cámara. */
     private var instructed = false
@@ -74,6 +78,7 @@ class PhoneController(
     fun showOn(surface: Surface?) =
         onLoop {
             preview = surface
+            if (surface == null) screen.update { it.copy(cableDeclined = false) }
             arrange()
         }
 
@@ -100,14 +105,23 @@ class PhoneController(
 
     fun answerOffer(accepted: Boolean) {
         val invitation = screen.value.offer ?: return
-        screen.update { it.copy(offer = null) }
+        screen.update { it.copy(offer = null, cableDeclined = !accepted) }
         if (accepted) accept(invitation)
     }
+
+    /** El usuario cambió de opinión: que la PC del cable lo vuelva a invitar. */
+    fun askCable() =
+        onLoop {
+            screen.update { it.copy(cableDeclined = false) }
+            link?.restart()
+        }
 
     fun forgetComputer() =
         onLoop {
             store.computer = null
             showSaved(null)
+            // Quiere otra PC: que la del cable no se le ofrezca enseguida.
+            screen.update { it.copy(cableDeclined = true) }
             link?.restart()
             endSession()
             arrange()
@@ -120,7 +134,9 @@ class PhoneController(
             override fun onCamera(settings: CameraSettings) =
                 onLoop {
                     instructed = true
-                    screen.update { it.copy(settings = settings.fittedTo(catalog.capabilities), problem = null) }
+                    val next = settings.fittedTo(catalog.capabilities)
+                    if (!next.isSameVideoAs(screen.value.settings)) speed.reset()
+                    screen.update { it.copy(settings = next, problem = null) }
                     arrange()
                 }
 
@@ -142,7 +158,9 @@ class PhoneController(
     override fun onDisconnected() =
         onLoop {
             endSession()
-            screen.update { it.copy(connection = Connection.SEARCHING, fps = 0) }
+            // Puede que se haya desconectado porque el usuario quiso otra PC: entonces ya no hay a quién buscar.
+            showSaved(store.computer)
+            screen.update { it.copy(fps = 0) }
             arrange()
         }
 
@@ -153,10 +171,25 @@ class PhoneController(
             arrange()
         }
 
+    override fun onNotFound(metStranger: Boolean) =
+        screen.update { if (it.connection == Connection.SEARCHING) it.copy(problem = STRANGER.takeIf { metStranger }) else it }
+
+    override val wantsInvitation: Boolean
+        get() = screen.value.let { preview != null && it.connection == Connection.UNPAIRED && it.offer == null && !it.cableDeclined }
+
     override fun onScanned(invitation: PairingUri) = accept(invitation)
 
-    override fun onEncoderRejected(plan: VideoPlan) =
-        screen.update { it.copy(problem = "Este teléfono no pudo con ${plan.height}p a ${plan.fps}. Elige menos en la PC.") }
+    override fun onTrouble(
+        issue: PhoneIssue,
+        present: Boolean,
+    ) {
+        screen.update { it.copy(issues = if (present) it.issues + issue else it.issues - issue) }
+        if (issue != PhoneIssue.ENCODER_FAILED) return
+        loop.removeCallbacks(retryEncoder)
+        if (present) loop.postDelayed(retryEncoder, ENCODER_RETRY_MS)
+    }
+
+    private val retryEncoder = Runnable(::arrange)
 
     private fun onLoop(action: () -> Unit) {
         loop.post(action)
@@ -172,6 +205,9 @@ class PhoneController(
         session = null
         instructed = false
         pipeline.takeOutput()
+        loop.removeCallbacks(retryEncoder)
+        speed.reset()
+        screen.update { it.copy(issues = it.issues - sendingIssues) }
     }
 
     private fun followTurn() = onLoop { pipeline.turnTo(sensors.orientation) }
@@ -209,11 +245,29 @@ class PhoneController(
         val connected = session ?: return
         val output = pipeline.takeOutput()
         screen.update { it.copy(fps = output.frames) }
+        watchSpeed(output.frames)
         // Se informa cada segundo: los bits que salieron son ya los bits por segundo.
         val kbps = output.bytes * Byte.SIZE_BITS / BITS_PER_KILOBIT
-        val status = sensors.status().copy(fps = output.frames.toFloat(), bitrateKbps = kbps, droppedFrames = connected.droppedFrames)
+        val status =
+            sensors.status().copy(
+                fps = output.frames.toFloat(),
+                bitrateKbps = kbps,
+                droppedFrames = connected.droppedFrames,
+                issue = screen.value.issue,
+            )
         connected.send(PhoneMessage.Status(status))
     }
+
+    /** Con la cámara o el compresor detenidos no hay velocidad que medir. */
+    private fun watchSpeed(fps: Int) {
+        val measurable = pipeline.isSending && fps > 0
+        if (!measurable) speed.reset()
+        onTrouble(PhoneIssue.TOO_SLOW, present = measurable && speed.isSlow(fps, screen.value.settings.fps))
+    }
+
+    /** Si no lo es, lo rápido o lento que iba el anterior ya no dice nada. */
+    private fun CameraSettings.isSameVideoAs(other: CameraSettings) =
+        cameraId == other.cameraId && VideoPlan.of(this) == VideoPlan.of(other)
 
     private fun explain(reason: Rejection) =
         when (reason) {
@@ -226,5 +280,11 @@ class PhoneController(
         const val STATUS_EVERY_MS = 1_000L
         const val UNUSED_LIMIT_TICKS = 120
         const val BITS_PER_KILOBIT = 1_000
+        const val ENCODER_RETRY_MS = 2_000L
+        const val STRANGER =
+            "Contesta una PC, pero no es la que este teléfono recuerda. Si es la tuya, toca «Usar otra PC» y conéctala otra vez."
+
+        /** Lo que solo puede fallar mientras se le manda video a la PC. */
+        val sendingIssues = setOf(PhoneIssue.ENCODER_FAILED, PhoneIssue.TOO_SLOW, PhoneIssue.MICROPHONE_FAILED)
     }
 }

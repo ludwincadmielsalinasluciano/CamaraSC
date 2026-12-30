@@ -66,6 +66,8 @@ std::string toReport(const Status& status) {
                   {"dropped", status.rate.dropped},
                   {"width", status.source.width},
                   {"height", status.source.height},
+                  {"visibleX", status.visible.x},
+                  {"visibleY", status.visible.y},
                   {"decoder", status.decoder},
                   {"waitingKeyframe", status.waitingKeyframe},
                   {"obsInUse", status.programInUse},

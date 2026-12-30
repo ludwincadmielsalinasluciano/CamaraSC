@@ -15,7 +15,7 @@ Una conexión sin la clave correcta se rechaza, y también una que venga de una 
 | `hello` | todos, al conectarse | Decir su `role` y versión |
 | `state` | `control` | El estado completo, con número de revisión |
 | `report.link` | `link` | Teléfonos vistos y datos para emparejar |
-| `report.engine` | `engine` | Cuadros por segundo, retraso y si la cámara virtual está en uso |
+| `report.engine` | `engine` | Cuadros por segundo, retraso, si la cámara virtual está en uso y qué parte de la imagen cabe en la salida (`visibleX`, `visibleY`; menos de 1 es que sobra y se puede mover) |
 | `view.set` | `studio` y otros | Espejo, giro, acercamiento y encuadre |
 | `output.set` | `studio` y otros | Resolución y cuadros por segundo de salida |
 | `camera.set` | `studio` y otros | Ajustes de la cámara de un teléfono |

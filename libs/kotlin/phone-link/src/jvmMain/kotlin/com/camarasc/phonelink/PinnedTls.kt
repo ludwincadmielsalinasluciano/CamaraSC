@@ -1,5 +1,6 @@
 package com.camarasc.phonelink
 
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.security.MessageDigest
 import java.security.cert.CertificateException
@@ -7,6 +8,11 @@ import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
+
+/** Contestó una PC, pero no es con la que se emparejó el teléfono. */
+class StrangerException(
+    cause: IOException,
+) : IOException(cause)
 
 /** Conexión cifrada que solo acepta a la PC con la que el teléfono se emparejó. */
 object PinnedTls {
@@ -21,7 +27,26 @@ object PinnedTls {
         port: Int,
         pin: String,
     ): SSLSocket {
-        val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(PinnedCertificate(pin)), null) }
+        val expected = PinnedCertificate(pin)
+        try {
+            return open(host, port, expected)
+        } catch (problem: IOException) {
+            throw if (expected.metStranger) StrangerException(problem) else problem
+        }
+    }
+
+    /** Cifrada pero sin saber con quién. Solo sirve para mandar lo que cualquiera puede oír. */
+    fun connectToAnyone(
+        host: String,
+        port: Int,
+    ): SSLSocket = open(host, port, AnyCertificate())
+
+    private fun open(
+        host: String,
+        port: Int,
+        accepts: X509TrustManager,
+    ): SSLSocket {
+        val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(accepts), null) }
         val socket = context.socketFactory.createSocket() as SSLSocket
         try {
             socket.tcpNoDelay = true
@@ -31,7 +56,7 @@ object PinnedTls {
             socket.soTimeout = HANDSHAKE_TIMEOUT_MS
             socket.startHandshake()
             return socket
-        } catch (problem: java.io.IOException) {
+        } catch (problem: IOException) {
             socket.close()
             throw problem
         }
@@ -46,17 +71,29 @@ object PinnedTls {
     /** El certificado lo hizo la PC, así que lo que cuenta es que sea exactamente ese. */
     private class PinnedCertificate(
         private val pin: String,
-    ) : X509TrustManager {
+    ) : ServerOnly() {
+        @Volatile var metStranger = false
+            private set
+
         override fun checkServerTrusted(
             chain: Array<X509Certificate>,
             authType: String,
         ) {
             val actual = fingerprint(chain.first())
-            if (!MessageDigest.isEqual(actual.toByteArray(), pin.lowercase().toByteArray())) {
-                throw CertificateException("Esta no es la PC con la que se emparejó el teléfono")
-            }
+            if (MessageDigest.isEqual(actual.toByteArray(), pin.lowercase().toByteArray())) return
+            metStranger = true
+            throw CertificateException("Esta no es la PC con la que se emparejó el teléfono")
         }
+    }
 
+    private class AnyCertificate : ServerOnly() {
+        override fun checkServerTrusted(
+            chain: Array<X509Certificate>,
+            authType: String,
+        ) = Unit
+    }
+
+    private abstract class ServerOnly : X509TrustManager {
         override fun checkClientTrusted(
             chain: Array<X509Certificate>,
             authType: String,

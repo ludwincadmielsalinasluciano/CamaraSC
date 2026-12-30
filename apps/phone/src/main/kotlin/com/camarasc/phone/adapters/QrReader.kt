@@ -21,16 +21,18 @@ class QrReader(
     private val onInvitation: (PairingUri) -> Unit,
 ) : Closeable {
     private val thread = HandlerThread("codigo-qr").apply { start() }
+    private val handler = Handler(thread.looper)
     private val images = ImageReader.newInstance(WIDTH, HEIGHT, ImageFormat.YUV_420_888, 2)
     private val decoder = MultiFormatReader().apply { setHints(mapOf(DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.QR_CODE))) }
     val surface: Surface get() = images.surface
 
     init {
-        images.setOnImageAvailableListener({ reader -> reader.acquireLatestImage()?.use(::examine) }, Handler(thread.looper))
+        images.setOnImageAvailableListener({ reader -> reader.acquireLatestImage()?.use(::examine) }, handler)
     }
 
+    /** En su propio hilo: así nunca se le quita la memoria a la imagen que se está examinando. */
     override fun close() {
-        images.close()
+        handler.post(images::close)
         thread.quitSafely()
     }
 

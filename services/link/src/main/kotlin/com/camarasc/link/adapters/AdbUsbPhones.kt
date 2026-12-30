@@ -17,6 +17,9 @@ class AdbUsbPhones(
     @Volatile private var open = true
 
     @Volatile private var tracking: Closeable? = null
+
+    @Volatile override var present = emptySet<String>()
+        private set
     private val worker = thread(name = "usb", isDaemon = true) { watch() }
 
     override fun invite(
@@ -42,14 +45,14 @@ class AdbUsbPhones(
     }
 
     private fun watch() {
-        var present = emptySet<String>()
         try {
             while (open) {
                 if (!adb.isRunning()) server.start()
                 try {
                     adb.trackDevices({ tracking = it }) { ready ->
-                        (ready - present).forEach(onPlugged)
+                        val arrived = ready - present
                         present = ready
+                        arrived.forEach(onPlugged)
                     }
                 } catch (_: IOException) {
                     present = emptySet()

@@ -102,4 +102,41 @@ CASE("el audio llega completo y en orden") {
     CHECK(state.sampleRate == 48000 && state.audioTimeNs == 490'000'000);
 }
 
+CASE("el audio espera a la imagen, que tarda más") {
+    auto& state = loadPlugin();
+    const OpenSource source(*state.source);
+    FrameBusWriter video(SharedRegion::create({bus::kProgram, 4, bus::kMaxVideoBytes}));
+    FrameBusWriter audio(SharedRegion::create({bus::kAudio, 32, bus::kMaxAudioBytes}));
+    CHECK(eventually([&] { return video.readerIsAlive() && audio.readerIsAlive(); }));
+    const auto nowUs = [] {
+        return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    };
+    constexpr int64_t kOffsetUs = 7;
+    const std::vector<uint8_t> frame(bus::nv12Bytes(160, 90));
+    const std::vector<uint8_t> samples(960);
+    int64_t capturedUs = 0;
+    for (int i = 0; i < 60; ++i) {
+        capturedUs = nowUs();
+        video.publish({.captureUs = capturedUs - 100'000 - kOffsetUs,
+                       .clockOffsetUs = kOffsetUs,
+                       .width = 160,
+                       .height = 90,
+                       .stride = 160,
+                       .dataBytes = static_cast<uint32_t>(frame.size())},
+                      frame.data());
+        audio.publish({.captureUs = capturedUs - kOffsetUs,
+                       .clockOffsetUs = kOffsetUs,
+                       .width = 480,
+                       .height = 1,
+                       .stride = 48000,
+                       .format = FrameFormat::PcmS16,
+                       .dataBytes = 960},
+                      samples.data());
+        Sleep(10);
+    }
+    Sleep(100);
+    const auto lateMs = (static_cast<int64_t>(state.audioTimeNs) - capturedUs * 1000) / 1'000'000;
+    CHECK(lateMs >= 95 && lateMs <= 125);
+}
+
 int main() { return camarasc::testing::runAll(); }

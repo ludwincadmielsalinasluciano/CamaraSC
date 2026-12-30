@@ -23,8 +23,6 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-private val usualFps = listOf(24, 25, 30, 50, 60)
-
 /** Los controles de la cámara del teléfono. Solo aparecen los que ese teléfono tiene. */
 @Composable
 fun CameraPanel(
@@ -65,11 +63,10 @@ private fun VideoRow(
     onChange: (CameraSettings) -> Unit,
 ) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
     val size = camera.sizes.find { it.height == settings.height }
-    val speeds = usualFps.filter { it <= (size?.maxFps ?: 0) }
     Picker("Resolución", camera.sizes, size, { "${it.height}p" }, Modifier.weight(1f)) {
         onChange(settings.copy(width = it.width, height = it.height))
     }
-    Picker("Cuadros/s", speeds, settings.fps, { "$it" }, Modifier.weight(1f)) { onChange(settings.copy(fps = it)) }
+    Picker("Cuadros/s", size?.offeredSpeeds.orEmpty(), settings.fps, { "$it" }, Modifier.weight(1f)) { onChange(settings.copy(fps = it)) }
     if (capabilities.codecs.size > 1) {
         Picker("Formato", capabilities.codecs, settings.codec, { if (it == VideoCodec.HEVC) "HEVC" else "H.264" }, Modifier.weight(1f)) {
             onChange(settings.copy(codec = it))
@@ -95,7 +92,7 @@ private fun Exposure(
         return
     }
     // Escala logarítmica, como las paradas de una cámara: si no, todo lo útil queda en una orilla.
-    val shutter = ln(camera.minShutterUs.toFloat())..ln(camera.maxShutterUs.toFloat())
+    val shutter = ln(camera.minShutterUs.toFloat())..ln(camera.longestShutterUs(settings.fps).toFloat())
     Adjustment("ISO", ln(settings.iso.toFloat()), ln(camera.minIso.toFloat())..ln(camera.maxIso.toFloat()), { "${exp(it).roundToInt()}" }) {
         onChange(settings.copy(iso = exp(it).roundToInt()))
     }

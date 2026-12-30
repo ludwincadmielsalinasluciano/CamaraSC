@@ -8,7 +8,7 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption.CREATE
 import java.nio.file.StandardOpenOption.WRITE
 
-/** Una sola ventana a la vez. Abrir el programa otra vez solo trae al frente la que ya está. */
+/** Una sola ventana a la vez. Abrir el programa otra vez trae al frente la que ya está, aunque esté minimizada. */
 class SingleWindow(
     folder: DataFolder,
 ) {
@@ -16,12 +16,16 @@ class SingleWindow(
     private val callFile = run.resolve("studio.llamada")
     private var lock: FileLock? = null
 
-    /** Falso si ya había una; en ese caso la llama. */
+    /** Falso si ya había una. */
     fun claim(): Boolean {
         Files.createDirectories(run)
         lock = FileChannel.open(run.resolve("studio.lock"), CREATE, WRITE).tryLock()
-        if (lock == null) Files.writeString(callFile, "")
         return lock != null
+    }
+
+    /** Le pide a la que ya está que se muestre. */
+    fun call() {
+        Files.writeString(callFile, "")
     }
 
     /** Verdadero si alguien quiso abrir el programa otra vez desde la última pregunta. */

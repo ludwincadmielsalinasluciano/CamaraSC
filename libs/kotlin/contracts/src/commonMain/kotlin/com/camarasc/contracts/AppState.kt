@@ -35,6 +35,28 @@ enum class Thermal {
     HOT,
 }
 
+/** Algo que le pasa al teléfono y que el usuario debe saber. */
+@Serializable
+enum class PhoneIssue {
+    /** Otra app tiene la cámara. Vuelve sola cuando la suelte. */
+    @SerialName("camera-taken")
+    CAMERA_TAKEN,
+
+    @SerialName("camera-failed")
+    CAMERA_FAILED,
+
+    /** El compresor de video no abrió con lo que se le pide, o falló. */
+    @SerialName("encoder-failed")
+    ENCODER_FAILED,
+
+    /** No alcanza los cuadros por segundo pedidos. */
+    @SerialName("too-slow")
+    TOO_SLOW,
+
+    @SerialName("microphone-failed")
+    MICROPHONE_FAILED,
+}
+
 @Serializable
 data class OutputSettings(
     val width: Int = 1920,
@@ -61,6 +83,8 @@ data class PhoneStatus(
     val fps: Float = 0f,
     val bitrateKbps: Int = 0,
     val droppedFrames: Int = 0,
+    /** Lo más grave que le pasa ahora; nulo si todo va bien. */
+    val issue: PhoneIssue? = null,
 )
 
 @Serializable
@@ -96,6 +120,9 @@ data class EngineStatus(
     val dropped: Int = 0,
     val width: Int = 0,
     val height: Int = 0,
+    /** Qué parte de la imagen cabe en la salida, a lo ancho y a lo alto. Menos de 1: sobra, y se puede mover. */
+    val visibleX: Float = 1f,
+    val visibleY: Float = 1f,
     val decoder: String = "",
     val waitingKeyframe: Boolean = false,
     val obsInUse: Boolean = false,

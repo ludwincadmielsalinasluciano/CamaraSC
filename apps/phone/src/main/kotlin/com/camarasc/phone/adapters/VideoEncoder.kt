@@ -46,18 +46,14 @@ class VideoEncoder(
             captureUs: Long,
             keyframe: Boolean,
         )
+
+        /** Falló y ya no dará más cuadros: hace falta otro. */
+        fun onFailure(encoder: VideoEncoder)
     }
 
-    private val thread = HandlerThread("compresor").apply { start() }
     private val codec = MediaCodec.createEncoderByType(plan.codec.mimeType)
-    val surface: Surface
-
-    init {
-        codec.setCallback(Output(), Handler(thread.looper))
-        codec.configure(format(bitrateKbps), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        surface = codec.createInputSurface()
-        codec.start()
-    }
+    private val thread = HandlerThread("compresor").apply { start() }
+    val surface: Surface = start(bitrateKbps)
 
     fun setBitrate(kbps: Int) = tune(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, kbps * BITS_PER_KILOBIT)
 
@@ -74,6 +70,23 @@ class VideoEncoder(
         thread.quitSafely()
     }
 
+    /** Si no arranca, no deja nada abierto: puede que se intente muchas veces. */
+    private fun start(bitrateKbps: Int): Surface {
+        var started = false
+        try {
+            configure(bitrateKbps)
+            val input = codec.createInputSurface()
+            codec.start()
+            started = true
+            return input
+        } finally {
+            if (!started) {
+                codec.release()
+                thread.quitSafely()
+            }
+        }
+    }
+
     private fun tune(
         key: String,
         value: Int,
@@ -85,39 +98,65 @@ class VideoEncoder(
         }
     }
 
-    private fun format(bitrateKbps: Int) =
-        MediaFormat.createVideoFormat(plan.codec.mimeType, plan.width, plan.height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitrateKbps * BITS_PER_KILOBIT)
-            if (hasSteadyBitrate()) setInteger(MediaFormat.KEY_BITRATE_MODE, BITRATE_MODE_CBR)
-            setInteger(MediaFormat.KEY_FRAME_RATE, plan.fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, KEYFRAME_EVERY_S)
-            setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
-            setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
-            setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
-            setInteger(MediaFormat.KEY_PRIORITY, 0) // Tiempo real.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-            setInteger(MediaFormat.KEY_LATENCY, 1)
-            setInteger(MediaFormat.KEY_OPERATING_RATE, fastestRate())
+    /** La velocidad de más es solo una petición, pero algún chip puede negarse a ella: entonces va la justa. */
+    private fun configure(bitrateKbps: Int) =
+        try {
+            configure(bitrateKbps, FAST_RATE)
+        } catch (problem: IllegalStateException) {
+            configureCalmly(bitrateKbps, problem)
+        } catch (problem: IllegalArgumentException) {
+            configureCalmly(bitrateKbps, problem)
         }
 
-    /**
-     * Con el ritmo justo el chip trabaja despacio para ahorrar y cada cuadro espera de más: en el Galaxy A34, pedirle
-     * la velocidad más alta quitó 19 ms de retraso.
-     */
-    private fun fastestRate(): Int {
-        val limits = codec.codecInfo.getCapabilitiesForType(plan.codec.mimeType).videoCapabilities ?: return plan.fps
-        if (!limits.isSizeSupported(plan.width, plan.height)) return plan.fps
-        val supported = limits.getSupportedFrameRatesFor(plan.width, plan.height).upper.toInt()
-        return supported.coerceIn(plan.fps, maxOf(plan.fps, TOP_RATE))
+    private fun configureCalmly(
+        bitrateKbps: Int,
+        problem: RuntimeException,
+    ) {
+        Log.w(TAG, "El compresor no aceptó ir más rápido", problem)
+        codec.reset()
+        configure(bitrateKbps, plan.fps)
     }
 
-    /** Un caudal parejo evita atascos en el WiFi, pero no todos los chips lo ofrecen en todos los formatos. */
-    private fun hasSteadyBitrate() =
-        codec.codecInfo
-            .getCapabilitiesForType(plan.codec.mimeType)
-            .encoderCapabilities
-            ?.isBitrateModeSupported(BITRATE_MODE_CBR) == true
+    private fun configure(
+        bitrateKbps: Int,
+        rate: Int,
+    ) {
+        codec.setCallback(Output(), Handler(thread.looper))
+        codec.configure(format(bitrateKbps, rate), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+    }
+
+    /**
+     * Con el ritmo justo el chip trabaja despacio para ahorrar y cada cuadro espera de más. En el Galaxy A34, pedirle
+     * [rate] más alto quitó 19 ms en 1080p. En 4K HEVC era peor: daba 20 cuadros con 0.9 s de retraso, y así da los 30.
+     */
+    private fun format(
+        bitrateKbps: Int,
+        rate: Int,
+    ) = MediaFormat.createVideoFormat(plan.codec.mimeType, plan.width, plan.height).apply {
+        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+        setInteger(MediaFormat.KEY_BIT_RATE, bitrateKbps * BITS_PER_KILOBIT)
+        if (wantsSteadyBitrate()) setInteger(MediaFormat.KEY_BITRATE_MODE, BITRATE_MODE_CBR)
+        setInteger(MediaFormat.KEY_FRAME_RATE, plan.fps)
+        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, KEYFRAME_EVERY_S)
+        setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+        setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+        setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+        setInteger(MediaFormat.KEY_PRIORITY, 0) // Tiempo real.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+        setInteger(MediaFormat.KEY_LATENCY, 1)
+        setInteger(MediaFormat.KEY_OPERATING_RATE, maxOf(plan.fps, rate))
+    }
+
+    /**
+     * Un caudal parejo evita atascos en el WiFi, pero no todos los chips lo ofrecen en todos los formatos. En 4K cuesta
+     * demasiado trabajo: en el Galaxy A34 suma entre 45 y 80 ms.
+     */
+    private fun wantsSteadyBitrate() =
+        plan.height <= LARGEST_STEADY_HEIGHT &&
+            codec.codecInfo
+                .getCapabilitiesForType(plan.codec.mimeType)
+                .encoderCapabilities
+                ?.isBitrateModeSupported(BITRATE_MODE_CBR) == true
 
     private inner class Output : MediaCodec.Callback() {
         override fun onOutputBufferAvailable(
@@ -147,6 +186,7 @@ class VideoEncoder(
             problem: MediaCodec.CodecException,
         ) {
             Log.e(TAG, "Falló el compresor", problem)
+            listener.onFailure(this@VideoEncoder)
         }
 
         override fun onInputBufferAvailable(
@@ -168,7 +208,8 @@ class VideoEncoder(
     private companion object {
         const val TAG = "CamaraSC"
         const val KEYFRAME_EVERY_S = 2
-        const val TOP_RATE = 240
+        const val FAST_RATE = 240
+        const val LARGEST_STEADY_HEIGHT = 1440
         const val BITS_PER_KILOBIT = 1_000
     }
 }

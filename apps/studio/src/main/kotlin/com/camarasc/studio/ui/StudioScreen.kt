@@ -22,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,6 +29,7 @@ import com.camarasc.contracts.AppState
 import com.camarasc.contracts.ViewSettings
 import com.camarasc.studio.app.StudioModel
 import com.camarasc.studio.domain.headline
+import com.camarasc.studio.domain.movedBy
 import com.camarasc.studio.ports.PreviewSource
 import com.camarasc.ui.CamaraTheme
 import com.camarasc.ui.Choice
@@ -100,19 +100,23 @@ private fun Stage(
     modifier: Modifier,
 ) = Box(modifier.stagePanel().padding(10.dp), Alignment.Center) {
     val connected = state?.phones.orEmpty().any { it.connected }
+    // Mientras se arrastra manda la mano: el estado que regresa de `control` llega tarde y se perderían pasos.
+    var dragged by remember { mutableStateOf<ViewSettings?>(null) }
     when {
         state == null -> Text("Abriendo los servicios…", color = Tone.muted)
         !connected || inviting -> InvitationCard(state.pairing)
         // Escondida junto al reloj no se dibuja nada: el motor deja de copiar la vista previa.
-        visible -> PreviewPane(openPreview, onDrag = { model.change(state.view.movedBy(it)) })
+        visible ->
+            PreviewPane(
+                openPreview,
+                onDrag = { right, down ->
+                    val moved = (dragged ?: state.view).movedBy(right, down, state.engine)
+                    dragged = moved
+                    model.change(moved)
+                },
+                onDragEnd = { dragged = null },
+            )
     }
-}
-
-/** Arrastrar la imagen a la derecha muestra lo que hay a la izquierda. */
-private fun ViewSettings.movedBy(drag: Offset): ViewSettings {
-    if (zoom <= 1f) return this
-    val reach = 2 / (zoom - 1)
-    return copy(panX = (panX - drag.x * reach).coerceIn(-1f, 1f), panY = (panY - drag.y * reach).coerceIn(-1f, 1f))
 }
 
 @Composable

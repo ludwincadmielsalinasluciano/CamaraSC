@@ -15,6 +15,9 @@ import com.camarasc.contracts.CaptureSize
 import com.camarasc.contracts.Facing
 import com.camarasc.contracts.VideoCodec
 import com.camarasc.contracts.WhiteBalance
+import com.camarasc.phonelink.Lens
+import com.camarasc.phonelink.withoutRepeatedGlass
+import kotlin.math.roundToInt
 
 /** Averigua qué cámaras tiene el teléfono y hasta dónde llega cada una. */
 class CameraCatalog(
@@ -32,7 +35,10 @@ class CameraCatalog(
     fun characteristics(id: String): CameraCharacteristics = manager.getCameraCharacteristics(id)
 
     private fun describeCameras(): List<CameraDescription> {
-        val usable = manager.cameraIdList.map { it to characteristics(it) }.filter { (_, traits) -> traits.isOrdinary() }
+        val ordinary = manager.cameraIdList.map { it to characteristics(it) }.filter { (_, traits) -> traits.isOrdinary() }
+        val distinct = ordinary.mapNotNull { (id, traits) -> traits.lens(id) }.withoutRepeatedGlass().map { it.cameraId }
+        // De una cámara que no describe su lente no se puede saber si se repite: se deja.
+        val usable = ordinary.filter { (id, traits) -> id in distinct || traits.lens(id) == null }
         val timesSeen = mutableMapOf<Facing, Int>()
         return usable.sortedBy { (_, traits) -> traits.facing().ordinal }.map { (id, traits) ->
             val number = timesSeen.merge(traits.facing(), 1, Int::plus)!!
@@ -70,6 +76,14 @@ class CameraCatalog(
         )
     }
 
+    private fun CameraCharacteristics.lens(id: String): Lens? {
+        val focal = get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: return null
+        val aperture = get(CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES)?.firstOrNull() ?: return null
+        val sensor = get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE) ?: return null
+        val pixels = get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE) ?: return null
+        return Lens(id, facing(), focal, aperture, sensor.width, pixels.width)
+    }
+
     private fun CameraCharacteristics.isOrdinary() =
         CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE in abilities() && videoSizes().isNotEmpty()
 
@@ -97,15 +111,26 @@ class CameraCatalog(
     private fun CameraCharacteristics.videoSizes(): List<CaptureSize> {
         val map = get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return emptyList()
         val offered = map.getOutputSizes(MediaCodec::class.java).orEmpty().toSet()
-        val fastest = get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty().maxOfOrNull { it.upper } ?: DEFAULT_FPS
+        val reachable = reachableSpeeds()
+        val fastest = reachable.maxOrNull() ?: DEFAULT_FPS
         return usualSizes
             .filter { it in offered }
             .map { size ->
                 val frameNs = map.getOutputMinFrameDuration(MediaCodec::class.java, size)
-                val fps = if (frameNs > 0) (NS_PER_S / frameNs + ROUNDING).toInt() else DEFAULT_FPS
-                CaptureSize(size.width, size.height, encodableFps(size, minOf(fps, fastest)))
+                val fps = if (frameNs > 0) (NS_PER_S / frameNs).roundToInt() else DEFAULT_FPS
+                val maxFps = encodableFps(size, minOf(fps, fastest))
+                val possible = reachable.filter { it <= maxFps }
+                CaptureSize(size.width, size.height, maxFps, possible.filter(CaptureSize.usualSpeeds::contains).ifEmpty { possible })
             }.filter { it.maxFps > 0 }
     }
+
+    /** Los cuadros por segundo a los que esta cámara sabe quedarse. No todas dan 24 o 25, aunque lleguen a 30. */
+    private fun CameraCharacteristics.reachableSpeeds(): List<Int> =
+        get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+            .orEmpty()
+            .map { it.upper }
+            .distinct()
+            .sorted()
 
     /** De nada sirve que la cámara dé 60 cuadros si el compresor solo alcanza 30. Cero si no puede con el tamaño. */
     private fun encodableFps(
@@ -114,7 +139,7 @@ class CameraCatalog(
     ): Int {
         val limits = h264Limits ?: return cameraFps
         return if (limits.isSizeSupported(size.width, size.height)) {
-            minOf(cameraFps, limits.getSupportedFrameRatesFor(size.width, size.height).upper.toInt())
+            minOf(cameraFps, limits.getSupportedFrameRatesFor(size.width, size.height).upper.roundToInt())
         } else {
             0
         }
@@ -148,7 +173,6 @@ class CameraCatalog(
         private val usualSizes = listOf(Size(3840, 2160), Size(2560, 1440), Size(1920, 1080), Size(1280, 720))
         private const val NS_PER_US = 1_000L
         private const val NS_PER_S = 1e9
-        private const val ROUNDING = 0.5
         private const val DEFAULT_FPS = 30
         private const val LONGEST_SHUTTER_US = 100_000L
     }

@@ -72,6 +72,7 @@ void Engine::onDecoded(const DecodedFrame& frame, int rotation, int64_t clockOff
     if (!compositor_.compose(frame, transform, settings_.output)) return rate_.drop();
     outputs_.publish(compositor_, settings_.output, {frame.captureUs, clockOffsetUs});
     sourceSize_ = frame.size;
+    visible_ = visiblePart(frame.size, rotation, settings_.output, settings_.view);
     lastFrameUs_ = nowUs();
     const int64_t latencyUs = lastFrameUs_ - (frame.captureUs + clockOffsetUs);
     rate_.add(static_cast<double>(lastFrameUs_ - startedUs) / kUsPerMs, static_cast<double>(latencyUs) / kUsPerMs);
@@ -96,6 +97,7 @@ void Engine::tick(int64_t now) {
     if (!silent || now - lastStandbyUs_ < kStandbyEveryUs) return;
     lastStandbyUs_ = now;
     sourceSize_ = {};
+    visible_ = {};
     if (compositor_.composeStandby(settings_.output)) outputs_.publish(compositor_, settings_.output, {now, 0});
 }
 
@@ -103,8 +105,13 @@ Status Engine::takeStatus(int64_t now) {
     const std::lock_guard guard(lock_);
     const double elapsedMs = static_cast<double>(now - lastStatusUs_) / kUsPerMs;
     lastStatusUs_ = now;
-    return {rate_.take(elapsedMs),        sourceSize_, decoder_.description(), waitingKeyframe_, outputs_.programInUse(),
-            outputs_.virtualCameraInUse()};
+    return {.rate = rate_.take(elapsedMs),
+            .source = sourceSize_,
+            .visible = visible_,
+            .decoder = decoder_.description(),
+            .waitingKeyframe = waitingKeyframe_,
+            .programInUse = outputs_.programInUse(),
+            .virtualCameraInUse = outputs_.virtualCameraInUse()};
 }
 
 }  // namespace camarasc::engine

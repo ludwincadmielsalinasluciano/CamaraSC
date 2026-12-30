@@ -17,9 +17,11 @@ import com.camarasc.contracts.EngineStatus
 import com.camarasc.contracts.Invitation
 import com.camarasc.contracts.Pairing
 import com.camarasc.contracts.Phone
+import com.camarasc.contracts.PhoneIssue
 import com.camarasc.contracts.PhoneStatus
 import com.camarasc.contracts.Transport
 import com.camarasc.contracts.VideoCodec
+import com.camarasc.contracts.ViewSettings
 import com.camarasc.contracts.WhiteBalance
 import com.camarasc.studio.app.StudioModel
 import com.camarasc.studio.ports.Control
@@ -36,6 +38,7 @@ import org.jetbrains.skia.Image
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** Dibuja la ventana sin abrirla y guarda cada pantalla en build/pantallas, para revisarlas a ojo. */
 class ScreensTest {
@@ -70,12 +73,49 @@ class ScreensTest {
         assertEquals(3, listOf(camera, framing, connections).map { it.toList() }.distinct().size)
     }
 
+    @Test
+    fun `cuando algo falla se lee arriba`() {
+        val struggling = onAir.copy(phones = onAir.phones.map { it.copy(status = it.status?.copy(issue = PhoneIssue.TOO_SLOW)) })
+        draw("aviso", SMALL, struggling)
+    }
+
+    /** El estado nunca regresa de `control`: si cada paso partiera de él, solo contaría el último. */
+    @Test
+    fun `arrastrar la imagen suma todos los pasos`() {
+        val zoomed = onAir.copy(view = ViewSettings(zoom = 2f), engine = onAir.engine?.copy(visibleX = 0.5f, visibleY = 0.5f))
+        withScreen(LAPTOP, zoomed) { scene ->
+            val start = Offset(500f, 450f)
+            scene.sendPointerEvent(PointerEventType.Press, start)
+            (1..STEPS).forEach { scene.sendPointerEvent(PointerEventType.Move, start + Offset(it * STEP_PX, 0f)) }
+            scene.sendPointerEvent(PointerEventType.Release, start + Offset(STEPS * STEP_PX, 0f))
+        }
+        val moved = sent.filterIsInstance<ControlMessage.SetView>().map { it.view.panX }
+        assertTrue(moved.size > 1 && moved.zipWithNext().all { (before, after) -> after < before }, "$moved")
+        // 200 píxeles de una imagen de unos 1070 de ancho son 0.19; con la mitad a la vista, el doble.
+        assertTrue(moved.last() in -0.40f..-0.30f, "$moved")
+    }
+
     private fun draw(
         name: String,
         size: Pair<Int, Int>,
         state: AppState,
         tap: Offset? = null,
-    ): ByteArray {
+    ): ByteArray =
+        withScreen(size, state) { scene ->
+            tap?.let { place ->
+                scene.sendPointerEvent(PointerEventType.Press, place)
+                scene.sendPointerEvent(PointerEventType.Release, place)
+            }
+            Thread.sleep(PREVIEW_TIME_MS)
+            // Unos cuadros después, cuando ya terminaron las animaciones.
+            save(name, (1..FRAMES).map { frame -> scene.render(frame * FRAME_NS) }.last())
+        }
+
+    private fun <T> withScreen(
+        size: Pair<Int, Int>,
+        state: AppState,
+        use: (ImageComposeScene) -> T,
+    ): T {
         val model = StudioModel(CoroutineScope(Dispatchers.Unconfined), NothingInstalled) { FakeControl() }
         model.onState(state)
         val scene =
@@ -84,14 +124,9 @@ class ScreensTest {
             }
         try {
             scene.render(0)
-            tap?.let { place ->
-                scene.sendPointerEvent(PointerEventType.Press, place)
-                scene.sendPointerEvent(PointerEventType.Release, place)
-            }
             Thread.sleep(PREVIEW_TIME_MS)
-            // Unos cuadros después, cuando ya terminaron las animaciones.
-            val image = (1..FRAMES).map { frame -> scene.render(frame * FRAME_NS) }.last()
-            return save(name, image)
+            scene.render(FRAME_NS)
+            return use(scene)
         } finally {
             scene.close()
         }
@@ -109,6 +144,8 @@ class ScreensTest {
         override fun send(message: ControlMessage) {
             sent += message
         }
+
+        override fun shutDown() = Unit
 
         override fun close() = Unit
     }
@@ -141,6 +178,8 @@ class ScreensTest {
         val ICON_SIZES = listOf(16, 20, 24, 32, 40, 48, 64, 128, 256)
         const val PREVIEW_TIME_MS = 300L
         const val FRAMES = 40
+        const val STEPS = 10
+        const val STEP_PX = 20f
         const val FRAME_NS = 16_666_667L
         val link = "camarasc://pair?v=1&host=192.168.1.20&port=9960&pin=${"ab".repeat(32)}&code=q8Zx0f3kT1mV5bN7cR2dYw"
         val pairing = Pairing(0, listOf(Invitation("Wi-Fi", link), Invitation("Ethernet", link)))

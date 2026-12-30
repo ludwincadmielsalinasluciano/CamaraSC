@@ -21,6 +21,8 @@ class PhoneServer(
     private val computerName: String,
     private val addresses: () -> List<String>,
     private val log: Logger,
+    /** Un teléfono sin PC avisó por el cable que tiene la app abierta. */
+    private val onKnock: () -> Unit,
     /** Atiende a un teléfono aceptado hasta que se vaya. */
     private val onAccepted: (Admission.Accepted, Transport, PacketChannel) -> Unit,
 ) : Closeable {
@@ -63,8 +65,9 @@ class PhoneServer(
             socket.tcpNoDelay = true
             socket.soTimeout = HELLO_TIMEOUT_MS
             val channel = PacketChannel(socket)
-            val hello = channel.receive(MAX_HELLO_BYTES).message() as? PhoneMessage.Hello
-            return when (val answer = hello?.let(book::admit) ?: Admission.Refused(Rejection.VERSION)) {
+            val first = channel.receive(MAX_HELLO_BYTES).message()
+            if (first is PhoneMessage.Knock) return answerKnock(socket, channel)
+            return when (val answer = (first as? PhoneMessage.Hello)?.let(book::admit) ?: Admission.Refused(Rejection.VERSION)) {
                 is Admission.Accepted -> {
                     channel.send(PhoneMessage.Welcome(computerName, answer.newKey, addresses()))
                     socket.soTimeout = SILENCE_TIMEOUT_MS
@@ -79,6 +82,16 @@ class PhoneServer(
         } finally {
             strangers.release()
         }
+    }
+
+    /** Por WiFi no se contesta con una invitación: ahí hace falta el código QR. */
+    private fun answerKnock(
+        socket: Socket,
+        channel: PacketChannel,
+    ): Nothing? {
+        channel.send(PhoneMessage.Rejected(Rejection.NOT_PAIRED))
+        if (socket.inetAddress.isLoopbackAddress) onKnock()
+        return null
     }
 
     private companion object {

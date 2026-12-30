@@ -10,7 +10,12 @@
           {
             "width": 1920,
             "height": 1080,
-            "maxFps": 60
+            "maxFps": 60,
+            "speeds": [
+              24,
+              30,
+              60
+            ]
           },
           {
             "width": 1280,

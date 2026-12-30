@@ -47,6 +47,7 @@ private:
     bool decoderReady_ = false;
     bool waitingKeyframe_ = false;
     Size sourceSize_;
+    Visible visible_;
     int64_t lastFrameUs_ = 0;
     int64_t lastStandbyUs_ = 0;
     int64_t lastStatusUs_ = 0;

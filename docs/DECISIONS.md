@@ -89,7 +89,7 @@ Documento de contexto: [PLAN.md](../PLAN.md). Las D son decisiones; las M, medic
 - **Motivo:** el Galaxy A34 no anuncia esa etiqueta, pero obedece ISO, obturador y enfoque. Se comprobó en los datos de cada toma y en la imagen.
 
 ## D-019 — El compresor del teléfono trabaja a su velocidad máxima (2026-12-25)
-- **Decisión:** se le pide el ritmo más alto que admite (`KEY_OPERATING_RATE`, hasta 240), aunque se manden 30 cuadros.
+- **Decisión:** se le pide el ritmo más alto (`KEY_OPERATING_RATE` = 240), aunque se manden 30 cuadros. Desde el 2026-12-29, sin limitarlo a lo que el teléfono dice admitir (D-023).
 - **Motivo:** si no, se toma su tiempo entre cuadros. Fue lo único que bajó el retraso del teléfono de forma clara; quitar la reducción de ruido o cambiar el tipo de toma ganó 4 ms o nada.
 
 ## D-020 — Un solo reintento para recuperar la cámara (2026-12-25)
@@ -105,6 +105,34 @@ Documento de contexto: [PLAN.md](../PLAN.md). Las D son decisiones; las M, medic
 - **Decisión:** «Llenar la pantalla» viene apagado. Si la forma del teléfono y la de la salida no coinciden, quedan franjas negras.
 - **Motivo:** la salida es horizontal y el teléfono suele estar de pie. Llenarla dejaba ver solo el 32 % de la toma, y parecía que la cámara estaba mal.
 - **Consecuencia:** con el teléfono acostado no cambia nada: la imagen ya llenaba sin recortar.
+
+## D-023 — Al compresor se le pide de más, aunque diga que no puede (2026-12-29)
+- **Decisión:** `KEY_OPERATING_RATE` es siempre 240. En 4K no se pide caudal constante. Si algún chip no acepta esa velocidad, se vuelve a intentar con la justa.
+- **Motivo:** el Galaxy A34 dice que en 4K solo llega a 30. Al hacerle caso, HEVC daba 20 cuadros con 0.85 s de retraso; pidiendo 240 da los 30 con 0.16 s (M-003).
+
+## D-024 — Solo se ofrece lo que la cámara sostiene (2026-12-29)
+- **Decisión:** el teléfono manda los cuadros por segundo que puede dar en cada tamaño (`speeds`), y lo que se pida se ajusta al más cercano. El obturador llega hasta lo que dura un cuadro.
+- **Motivo:** el A34 llega a 30, pero no sabe quedarse en 24 ni en 25: daba 20.
+- **También:** dos cámaras con el mismo lente, abertura y tamaño de pixel son la misma. Se deja la que ve más. En el A34 la segunda «Frontal» era la primera recortada, y salía casi negra.
+
+## D-025 — Lo que falla se dice (2026-12-29)
+- **Decisión:** el teléfono manda en `issue` lo más grave que le pasa, y se lee en las dos pantallas. Lo que falla se reintenta solo.
+- **Motivo:** si otra app tomaba la cámara, la PC decía «Esperando video» sin explicar nada. Si fallaban el micrófono o el compresor, no volvían.
+- **«Va lento»** se avisa si durante 10 segundos falta más del 3 % de los cuadros. No se cuentan los dos peores segundos: un tropiezo no es ir lento.
+
+## D-026 — Un teléfono sin PC toca a la puerta por el cable (2026-12-29)
+- **Decisión:** mientras la app esté a la vista y sin PC, manda `knock` por el cable, y la PC lo vuelve a invitar por `adb`. Los detalles están en [el contrato](../contracts/phone-link.md).
+- **Motivo:** la invitación solo salía al conectar el cable. Si la PC olvidaba al teléfono, la app prometía pedir permiso y nunca lo hacía.
+- **Seguridad:** la respuesta a `knock` no trae la invitación. Cualquier app del teléfono puede ocupar ese puerto y hacerse pasar por la PC; `adb` no.
+
+## D-027 — El plugin de OBS atrasa la voz lo que tarda la imagen (2026-12-29)
+- **Decisión:** el plugin mide cuánto tarda cada cuadro en llegar y pone el audio esa misma cantidad más tarde (`LipSync`). Usa la mediana de 2 segundos y solo corrige diferencias de más de 30 ms.
+- **Motivo:** OBS muestra la imagen en cuanto llega, unos 100 ms después de la toma, pero pone el audio en la hora que se le diga. Con la hora de la toma, la voz se adelantaba.
+- **Detalle:** OBS ignora los saltos de menos de 70 ms. Por eso, al corregir se calla el audio ese instante; pasa al empezar y si cambia el retraso.
+
+## D-028 — Salir espera a lo que apenas se está abriendo (2026-12-29)
+- **Decisión:** al salir, la ventana deja de abrir servicios y espera al `control` que ya había lanzado, para cerrarlo por las buenas. Si en 15 segundos no contesta, lo cierra a la fuerza con todo lo que abrió.
+- **Motivo:** al salir en los primeros dos segundos, `control`, `link` y `engine` se quedaban abiertos sin ventana.
 
 ## M-001 — Mediciones iniciales en la PC de desarrollo (2026-12-24)
 
@@ -162,7 +190,8 @@ Con un modelo de inteligencia artificial ocupando la tarjeta al 98 %, la salida 
 
 | Qué pasa | Vuelve sola |
 |---|---|
-| Se sale de la app o se apaga la pantalla | No se corta |
+| Se sale de la app | Se detiene 0.3 s (medido el 2026-12-29) |
+| Se apaga la pantalla | No se corta |
 | Se desconecta el cable y hay WiFi | 0.2 s, por WiFi. Al reconectar el cable regresa a él |
 | Se desconecta y conecta el cable, sin WiFi | 4.8 s, casi todos de Windows reconociendo el teléfono |
 | Se cae `engine` | 0.2 s |
@@ -173,3 +202,26 @@ Con un modelo de inteligencia artificial ocupando la tarjeta al 98 %, la salida 
 **Límites de este teléfono.** Samsung no deja usar a otras apps el gran angular ni el macro. El video normal llega a 30 cuadros por segundo y no ofrece estabilización.
 
 **No medido:** OBS, la cámara virtual registrada en Windows, el emparejamiento por QR y el retraso de Camo.
+
+## M-003 — Después de corregir los fallos de la revisión (2026-12-29)
+
+El mismo teléfono y la misma PC de M-002, por cable, a 30 cuadros por segundo. El retraso se mide igual: hasta que el cuadro está listo para OBS.
+
+| Video | Antes | Después |
+|---|---|---|
+| Trasera, 1080p H.264 | 30 cuadros, 101 ms | 30 cuadros, 101 ms |
+| Trasera, 1080p HEVC | 30 cuadros, 109 ms | 30 cuadros, 107 ms |
+| Trasera, 4K H.264 | 30 cuadros, 168 ms | 30 cuadros, 149 a 155 ms |
+| Trasera, 4K HEVC | 20 cuadros, 853 ms | 30 cuadros, 153 a 156 ms |
+| Frontal, 1080p H.264 | No se midió | 30 cuadros, 125 ms |
+| Frontal, 4K | 26 a 27 cuadros, 400 a 416 ms | 27 a 29 cuadros, casi siempre 370 a 390 ms |
+
+**La frontal en 4K no alcanza en este teléfono.** Va igual con H.264 y con HEVC, y con o sin la imagen en su pantalla. Quitar la reducción de ruido y el realce de bordes la sube a 29.4 cuadros y 250 ms, a cambio de una imagen más sucia: no se hizo. La app avisa que va lenta; cuando pierde menos del 3 % no avisa.
+
+**Cinco minutos seguidos** en 1080p: 30 cuadros por segundo, ninguno perdido, ningún salto de sonido, el corte más largo de 54 ms y la memoria de la PC sin crecer.
+
+**La voz en OBS,** con el plugin de verdad dentro del OBS simulado: la imagen llega 106 ms después de la toma y la voz se pone 110 ms después. Antes se ponía en la hora de la toma.
+
+**Volver a emparejar por el cable:** la pregunta aparece entre 2 y 5 s después de olvidar el teléfono, de abrir la app o de tocar «Conectar por el cable».
+
+**No medido:** OBS de verdad, una hora seguida, y qué pasa si el micrófono o el compresor fallan a media transmisión: no se pudo provocar.

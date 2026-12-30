@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.camarasc.contracts.PhoneIssue
 import com.camarasc.phone.app.Connection
 import com.camarasc.phone.app.PhoneState
 import com.camarasc.ui.Dot
@@ -48,6 +49,7 @@ fun PhoneScreen(
     onSurface: (Surface?) -> Unit,
     onForget: () -> Unit,
     onAnswer: (Boolean) -> Unit,
+    onCable: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         CameraView(state.previewSize, onSurface, Modifier.align(Alignment.Center))
@@ -55,8 +57,8 @@ fun PhoneScreen(
         Box(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(14.dp)) {
             if (state.offer != null) return@Box OfferPanel(onAnswer)
             when (state.connection) {
-                Connection.UNPAIRED -> ScanPanel(state.problem)
-                Connection.SEARCHING -> SearchingPanel(state.computerName, onForget)
+                Connection.UNPAIRED -> ScanPanel(state, onCable)
+                Connection.SEARCHING -> SearchingPanel(state, onForget)
                 Connection.CONNECTED -> LivePanel(state, onForget)
             }
         }
@@ -103,12 +105,15 @@ private fun ScanFrame(modifier: Modifier) =
     }
 
 @Composable
-private fun ScanPanel(problem: String?) =
-    Panel(Modifier.fillMaxWidth(), title = "Conecta tu PC") {
-        if (problem != null) Hint(problem, color = Tone.next)
-        Hint("Abre CamaraSC en la PC y apunta la cámara a su código QR.")
-        Hint("Con el cable USB no hace falta: aquí mismo te pedirá permiso. Necesita la depuración USB activada.")
-    }
+private fun ScanPanel(
+    state: PhoneState,
+    onCable: () -> Unit,
+) = Panel(Modifier.fillMaxWidth(), title = "Conecta tu PC") {
+    Problems(state)
+    Hint("Abre CamaraSC en la PC y apunta la cámara a su código QR.")
+    if (state.cableDeclined) return@Panel QuietButton("Conectar por el cable", onCable, Modifier.fillMaxWidth())
+    Hint("Con el cable USB no hace falta: aquí mismo te pedirá permiso. Necesita la depuración USB activada.")
+}
 
 @Composable
 private fun OfferPanel(onAnswer: (Boolean) -> Unit) =
@@ -120,10 +125,11 @@ private fun OfferPanel(onAnswer: (Boolean) -> Unit) =
 
 @Composable
 private fun SearchingPanel(
-    computer: String,
+    state: PhoneState,
     onForget: () -> Unit,
 ) = Panel(Modifier.fillMaxWidth()) {
-    StatusRow(Tone.next, if (computer.isEmpty()) "Conectando…" else "Buscando a $computer…")
+    StatusRow(Tone.next, if (state.computerName.isEmpty()) "Conectando…" else "Buscando a ${state.computerName}…")
+    Problems(state)
     Hint("Abre CamaraSC en la PC. Los dos deben estar en la misma red WiFi o unidos por el cable.")
     QuietButton("Usar otra PC", onForget)
 }
@@ -134,12 +140,25 @@ private fun LivePanel(
     onForget: () -> Unit,
 ) = Panel(Modifier.fillMaxWidth()) {
     StatusRow(Tone.live, "Conectado a ${state.computerName}", if (state.byCable) "USB" else "WiFi")
-    if (state.problem != null) Hint(state.problem, color = Tone.next)
+    Problems(state)
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Figure("${state.settings.height}p · ${state.fps} fps", 16.sp, color = Tone.muted)
         QuietButton("Usar otra PC", onForget)
     }
 }
+
+/** Lo que el usuario debe saber, si hay algo. */
+@Composable
+private fun Problems(state: PhoneState) = listOfNotNull(state.problem, state.issue?.explain(state)).forEach { Hint(it, color = Tone.next) }
+
+private fun PhoneIssue.explain(state: PhoneState): String =
+    when (this) {
+        PhoneIssue.CAMERA_TAKEN -> "Otra app está usando la cámara. La imagen vuelve sola cuando la cierres."
+        PhoneIssue.CAMERA_FAILED -> "La cámara no responde. Se sigue intentando; si no vuelve, reinicia el teléfono."
+        PhoneIssue.ENCODER_FAILED -> "Este teléfono no pudo con ${state.settings.height}p a ${state.settings.fps}. Elige menos en la PC."
+        PhoneIssue.TOO_SLOW -> "Solo da ${state.fps} de ${state.settings.fps} cuadros por segundo. Elige menos resolución en la PC."
+        PhoneIssue.MICROPHONE_FAILED -> "El micrófono no responde: no hay sonido. Se sigue intentando."
+    }
 
 @Composable
 private fun StatusRow(

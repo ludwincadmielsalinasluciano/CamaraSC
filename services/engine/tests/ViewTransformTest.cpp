@@ -66,6 +66,16 @@ CASE("acercar y mover nunca se sale de la imagen") {
     CHECK(lands(transform, {0, 0}, {0.5F, 0}) && lands(transform, {1, 1}, {1, 0.5F}));
 }
 
+CASE("dice qué parte de la imagen cabe, para poder moverla") {
+    const auto fits = [](Visible actual, float x, float y) { return std::abs(actual.x - x) < 0.001F && std::abs(actual.y - y) < 0.001F; };
+    CHECK(fits(visiblePart(kWide, 0, kWide, {}), 1, 1));
+    CHECK(fits(visiblePart(kWide, 0, kWide, {.zoom = 2}), 0.5F, 0.5F));
+    // Un teléfono de pie en una salida acostada: "llenar" deja fuera lo de arriba y lo de abajo.
+    CHECK(fits(visiblePart(kWide, 90, kWide, {.fit = Fit::Fill}), 1, 1080.0F * 1080.0F / (1920.0F * 1920.0F)));
+    CHECK(fits(visiblePart(kWide, 90, kWide, {.fit = Fit::Contain}), 1, 1));
+    CHECK(fits(visiblePart({}, 0, kWide, {}), 1, 1));
+}
+
 CASE("el espejo no cambia qué parte se ve al mover") {
     const auto transform = makeTransform(kWide, 0, kWide, {.mirror = true, .zoom = 2, .panX = 1});
     CHECK(lands(transform, {0, 0}, {1, 0.25F}) && lands(transform, {1, 0}, {0.5F, 0.25F}));

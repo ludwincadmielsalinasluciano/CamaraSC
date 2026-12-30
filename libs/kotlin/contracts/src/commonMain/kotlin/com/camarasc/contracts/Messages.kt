@@ -112,6 +112,11 @@ sealed interface PhoneMessage {
         val key: String? = null,
     ) : PhoneMessage
 
+    /** Un teléfono sin PC avisa por el cable que tiene la app abierta. La invitación le llega por `adb`. */
+    @Serializable
+    @SerialName("knock")
+    data object Knock : PhoneMessage
+
     @Serializable
     @SerialName("welcome")
     data class Welcome(
@@ -153,6 +158,9 @@ sealed interface PhoneMessage {
 
 const val CONTROL_API_VERSION = 1
 const val PHONE_LINK_VERSION = 1
+
+/** Donde la PC espera a los teléfonos, por cable y por WiFi. */
+const val PHONE_LINK_PORT = 9960
 
 private val contractJson =
     Json {

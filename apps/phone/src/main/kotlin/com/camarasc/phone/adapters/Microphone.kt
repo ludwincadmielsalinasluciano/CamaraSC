@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTimestamp
 import android.media.MediaRecorder
+import android.util.Log
 import com.camarasc.contracts.AudioConfig
 import java.io.Closeable
 import kotlin.concurrent.thread
@@ -12,13 +13,29 @@ import kotlin.concurrent.thread
 /** El micrófono del teléfono, en trozos de 10 ms con la hora en que se oyeron. */
 class Microphone(
     private val onSamples: (samples: ByteArray, timeUs: Long) -> Unit,
+    /** Verdadero si dejó de oír, falso cuando vuelve. Mientras tanto se sigue intentando. */
+    private val onTrouble: (Boolean) -> Unit,
 ) : Closeable {
     @Volatile private var open = true
-    private val worker = thread(name = "microfono", priority = Thread.MAX_PRIORITY) { record() }
+    private val worker = thread(name = "microfono", priority = Thread.MAX_PRIORITY) { keepRecording() }
 
     override fun close() {
         open = false
+        worker.interrupt()
         worker.join(CLOSE_TIMEOUT_MS)
+    }
+
+    private fun keepRecording() {
+        try {
+            while (open) {
+                record()
+                if (!open) return
+                onTrouble(true)
+                Thread.sleep(RETRY_MS)
+            }
+        } catch (_: InterruptedException) {
+            // Se está cerrando.
+        }
     }
 
     // Quien lo abre ya comprobó el permiso.
@@ -35,6 +52,8 @@ class Microphone(
             )
         try {
             if (recorder.state == AudioRecord.STATE_INITIALIZED) listen(recorder)
+        } catch (problem: IllegalStateException) {
+            Log.w("CamaraSC", "El micrófono no se dejó usar", problem)
         } finally {
             recorder.release()
         }
@@ -47,6 +66,7 @@ class Microphone(
         while (open) {
             val chunk = ByteArray(CHUNK_BYTES)
             if (recorder.read(chunk, 0, chunk.size) != chunk.size) break
+            if (framesRead == 0L) onTrouble(false)
             onSamples(chunk, timeOf(framesRead, recorder, clock))
             framesRead += CHUNK_FRAMES
         }
@@ -74,5 +94,6 @@ class Microphone(
         private const val US_PER_S = 1_000_000L
         private const val NS_PER_US = 1_000L
         private const val CLOSE_TIMEOUT_MS = 500L
+        private const val RETRY_MS = 1_000L
     }
 }

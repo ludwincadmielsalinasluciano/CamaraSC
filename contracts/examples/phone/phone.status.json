@@ -6,6 +6,7 @@
     "thermal": "normal",
     "fps": 29.9,
     "bitrateKbps": 11800,
-    "droppedFrames": 0
+    "droppedFrames": 0,
+    "issue": "too-slow"
   }
 }

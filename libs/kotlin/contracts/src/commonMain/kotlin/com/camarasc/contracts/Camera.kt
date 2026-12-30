@@ -51,7 +51,19 @@ data class CaptureSize(
     val width: Int,
     val height: Int,
     val maxFps: Int,
-)
+    /** Los cuadros por segundo que la cámara sostiene de verdad. Vacío: una app anterior, que no los dice. */
+    val speeds: List<Int> = emptyList(),
+) {
+    /** Lo que se le ofrece al usuario. */
+    val offeredSpeeds: List<Int> get() = speeds.ifEmpty { usualSpeeds.filter { it <= maxFps } }
+
+    /** La velocidad posible más cercana a [fps]; entre dos iguales de cerca, la más fluida. */
+    fun nearestSpeed(fps: Int): Int = speeds.minWithOrNull(compareBy({ abs(it - fps) }, { -it })) ?: fps.coerceIn(1, maxFps)
+
+    companion object {
+        val usualSpeeds = listOf(24, 25, 30, 50, 60)
+    }
+}
 
 /** Una cámara del teléfono y hasta dónde llegan sus controles. */
 @Serializable
@@ -78,6 +90,13 @@ data class CameraDescription(
 ) {
     val hasManualFocus get() = maxFocusDistance > 0
     val hasManualExposure get() = maxIso > 0
+
+    /** A [fps] cuadros por segundo, el obturador no puede quedar abierto más de lo que dura uno. */
+    fun longestShutterUs(fps: Int): Long = minOf(maxShutterUs, US_PER_S / fps).coerceAtLeast(minShutterUs)
+
+    private companion object {
+        const val US_PER_S = 1_000_000L
+    }
 }
 
 @Serializable
@@ -121,11 +140,12 @@ data class CameraSettings(
     fun fittedTo(capabilities: Capabilities): CameraSettings {
         val camera = capabilities.cameras.find { it.id == cameraId } ?: capabilities.cameras.firstOrNull() ?: return this
         val size = camera.sizes.minByOrNull { abs(it.width * it.height - width * height) }
+        val speed = size?.nearestSpeed(fps) ?: fps.coerceIn(1, DEFAULT_MAX_FPS)
         return copy(
             cameraId = camera.id,
             width = size?.width ?: width,
             height = size?.height ?: height,
-            fps = fps.coerceIn(1, size?.maxFps ?: DEFAULT_MAX_FPS),
+            fps = speed,
             codec = codec.takeIf { it in capabilities.codecs } ?: VideoCodec.H264,
             zoom = zoom.coerceIn(camera.minZoom, camera.maxZoom),
             whiteBalance = whiteBalance.takeIf { it in camera.whiteBalances } ?: WhiteBalance.AUTO,
@@ -146,7 +166,7 @@ data class CameraSettings(
             autoExposure = autoExposure || !camera.hasManualExposure,
             exposureCompensation = exposureCompensation.coerceIn(camera.minCompensation, camera.maxCompensation),
             iso = if (camera.hasManualExposure) iso.coerceIn(camera.minIso, camera.maxIso) else iso,
-            shutterUs = if (camera.hasManualExposure) shutterUs.coerceIn(camera.minShutterUs, camera.maxShutterUs) else shutterUs,
+            shutterUs = if (camera.hasManualExposure) shutterUs.coerceIn(camera.minShutterUs, camera.longestShutterUs(fps)) else shutterUs,
         )
 
     companion object {

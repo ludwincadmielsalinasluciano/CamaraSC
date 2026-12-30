@@ -7,6 +7,7 @@ EXPORTS
     obs_source_output_audio
     obs_source_output_video
     obs_source_set_async_unbuffered
+    os_gettime_ns
     text_lookup_destroy
     text_lookup_getstr
     video_format_get_parameters_for_format

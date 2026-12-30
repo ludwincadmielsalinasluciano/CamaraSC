@@ -24,6 +24,9 @@ interface Control : AutoCloseable {
     }
 
     fun send(message: ControlMessage)
+
+    /** Cierra `control` y todo lo que abrió, aunque apenas esté arrancando. No regresa hasta que termine. */
+    fun shutDown()
 }
 
 /** Resultado de instalar algo en Windows, en palabras para el usuario. */

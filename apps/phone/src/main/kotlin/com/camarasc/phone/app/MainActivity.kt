@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
                 if (allowed) {
                     val state by controller.state.collectAsStateWithLifecycle()
                     LaunchedEffect(state.stopped) { if (state.stopped) finishAndRemoveTask() }
-                    PhoneScreen(state, controller::showOn, controller::forgetComputer, controller::answerOffer)
+                    PhoneScreen(state, controller::showOn, controller::forgetComputer, controller::answerOffer, controller::askCable)
                 } else {
                     PermissionScreen(onAsk = { askPermissions.launch(wantedPermissions()) }, onOpenSettings = ::openSettings)
                 }

@@ -1,19 +1,19 @@
 # CamaraSC: plan
 
-Fecha: 2026-12-24. En construcción: Fase 1. Estado al 2026-12-25.
+Fecha: 2026-12-24. En construcción: Fase 1. Estado al 2026-12-29.
 
 ## Estado
 
 | Pieza | Hecha | Probada con | Falta probar |
 |---|---|---|---|
-| `control` y `link` | Sí | Un teléfono real, por cable y por WiFi, con cortes provocados | El código QR con un teléfono real |
+| `control` y `link` | Sí | Un teléfono real, por cable y por WiFi, con cortes provocados; olvidarlo y volver a invitarlo por el cable | El código QR con un teléfono real |
 | `engine` | Sí | Video real, también con la tarjeta de video ocupada | OBS abierto a la vez |
-| Ventana (`studio`) | Sí | Programa armado, con video en vivo | Uso diario |
-| App de Android | Sí | Galaxy A34 (Android 17): lentes, controles, sonido y cortes | Otros teléfonos |
-| Plugin de OBS | Sí | Un OBS simulado | OBS de verdad (prueba 0.3) |
+| Ventana (`studio`) | Sí | Programa armado, con video en vivo; salir a mitad de la apertura | Uso diario |
+| App de Android | Sí | Galaxy A34 (Android 17): lentes, controles, sonido, cortes y avisos | Otros teléfonos, una hora seguida, y que el micrófono y el compresor vuelvan tras fallar |
+| Plugin de OBS | Sí | Un OBS simulado, también con el teléfono transmitiendo | OBS de verdad (prueba 0.3) |
 | Cámara virtual | Sí | Dentro de un programa de prueba | Registrarla en Windows (prueba 0.2) |
 
-Mediciones con el teléfono real: [M-002](docs/DECISIONS.md). El retraso por cable (prueba 0.1) es de 107 ms hasta la salida para OBS; falta medirlo dentro de OBS y compararlo con Camo. Después de Android y Windows vienen iPhone, iPad y Mac.
+Mediciones con el teléfono real: [M-002 y M-003](docs/DECISIONS.md). El retraso por cable (prueba 0.1) es de 101 ms hasta la salida para OBS; falta medirlo dentro de OBS y compararlo con Camo. Después de Android y Windows vienen iPhone, iPad y Mac.
 
 ## 1. Qué es
 

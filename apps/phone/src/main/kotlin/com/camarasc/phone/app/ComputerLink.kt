@@ -1,9 +1,11 @@
 package com.camarasc.phone.app
 
+import com.camarasc.contracts.PHONE_LINK_PORT
 import com.camarasc.contracts.PhoneMessage
 import com.camarasc.contracts.Rejection
 import com.camarasc.phone.BuildConfig
 import com.camarasc.phone.adapters.ComputerStore
+import com.camarasc.phonelink.CableBell
 import com.camarasc.phonelink.Computer
 import com.camarasc.phonelink.PhoneSession
 import com.camarasc.phonelink.SavedComputer
@@ -27,6 +29,12 @@ class ComputerLink(
 
         fun onRejected(reason: Rejection)
 
+        /** Terminó una vuelta de búsqueda sin éxito. [metStranger]: contestó una PC, pero no es la de este teléfono. */
+        fun onNotFound(metStranger: Boolean)
+
+        /** Sin PC emparejada: si conviene pedirle una invitación a la que esté en el cable. */
+        val wantsInvitation: Boolean
+
         /** Los mensajes de la PC durante la conexión. */
         val media: PhoneSession.Listener
     }
@@ -49,17 +57,31 @@ class ComputerLink(
 
     private fun keepConnected() {
         while (open) {
-            store.computer?.hostsToTry()?.forEach(::tryHost)
+            val pause = if (store.computer == null) ringCable() else search()
             try {
-                Thread.sleep(RETRY_MS)
+                Thread.sleep(pause)
             } catch (_: InterruptedException) {
                 // Alguien llamó a restart(): no hay que esperar.
             }
         }
     }
 
-    private fun tryHost(host: String) {
-        val computer = store.computer?.takeIf { open } ?: return
+    private fun search(): Long {
+        val ends =
+            store.computer
+                ?.hostsToTry()
+                .orEmpty()
+                .map(::tryHost)
+        if (ends.none { it == null }) events.onNotFound(metStranger = SessionEnd.Stranger in ends)
+        return RETRY_MS
+    }
+
+    /** Si la PC contesta, su invitación llega aparte: hay que darle tiempo antes de insistir. */
+    private fun ringCable(): Long = if (events.wantsInvitation && CableBell.ring(PHONE_LINK_PORT)) RING_AGAIN_MS else RETRY_MS
+
+    /** Nulo si llegó a conectarse, o si ya no había que intentarlo. */
+    private fun tryHost(host: String): SessionEnd? {
+        val computer = store.computer?.takeIf { open } ?: return null
         val hello =
             PhoneMessage.Hello(
                 deviceId = store.deviceId,
@@ -75,6 +97,7 @@ class ComputerLink(
         val end = session.run()
         if (listener.welcomed) events.onDisconnected()
         if (end is SessionEnd.Rejected && store.forget(listener.computer)) events.onRejected(end.reason)
+        return end.takeUnless { listener.welcomed || it is SessionEnd.Rejected }
     }
 
     private inner class Welcoming(
@@ -97,5 +120,6 @@ class ComputerLink(
 
     private companion object {
         const val RETRY_MS = 1_000L
+        const val RING_AGAIN_MS = 8_000L
     }
 }

@@ -1,5 +1,6 @@
 package com.camarasc.phonelink
 
+import com.camarasc.contracts.Facing
 import com.camarasc.contracts.PairingUri
 import com.camarasc.contracts.PhoneMessage
 import kotlin.test.Test
@@ -52,5 +53,33 @@ class PhoneRulesTest {
         val saved = SavedComputer.from(invitation).after(PhoneMessage.Welcome("PC", key = "clave"), "192.168.1.20")
         assertEquals("clave", saved.invitedAgain(invitation.copy(host = "127.0.0.1")).key)
         assertEquals(null, saved.invitedAgain(invitation.copy(pin = "cd".repeat(32))).key)
+    }
+
+    @Test
+    fun `un lente que el teléfono repite recortado se ofrece una sola vez`() {
+        // Lo que dice el Galaxy A34 de sus cámaras.
+        val back = Lens("0", Facing.BACK, 4.65f, 1.8f, 6.4f, 4000)
+        val front = Lens("1", Facing.FRONT, 3.39f, 2.2f, 4.62336f, 4128)
+        val cropped = Lens("2", Facing.FRONT, 3.39f, 2.2f, 4.15744f, 3712)
+        assertEquals(listOf(back, front), listOf(back, front, cropped).withoutRepeatedGlass())
+        assertEquals(listOf(front, back), listOf(cropped, back, front).withoutRepeatedGlass())
+        val wide = back.copy(cameraId = "5", focalLengthMm = 1.64f)
+        assertEquals(listOf(back, wide), listOf(back, wide).withoutRepeatedGlass())
+    }
+
+    @Test
+    fun `avisa que va lento solo si dura y deja de avisar solo si se recupera`() {
+        val watch = SpeedWatch()
+
+        fun after(vararg seconds: Int) = seconds.map { watch.isSlow(it, wanted = 30) }.last()
+        assertEquals(false, after(30, 29, 31, 30, 30, 29, 30, 31, 30, 30))
+        assertEquals(false, after(12, 30, 30, 17, 30, 29, 30, 30), "Dos tropiezos no son ir lento")
+        // La cámara frontal del Galaxy A34 en 4K.
+        assertEquals(true, after(28, 29, 28, 29, 28, 28, 29, 28, 29, 28))
+        assertEquals(true, after(30, 30, 30))
+        assertEquals(false, after(30, 30, 30, 30, 30, 30, 30))
+        after(*IntArray(10) { 20 })
+        watch.reset()
+        assertEquals(false, after(20))
     }
 }

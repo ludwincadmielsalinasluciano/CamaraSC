@@ -13,6 +13,7 @@ import android.os.HandlerThread
 import android.util.Log
 import android.view.Surface
 import com.camarasc.contracts.CameraSettings
+import com.camarasc.contracts.PhoneIssue
 
 /**
  * La cámara encendida. Se le dice qué se quiere y a dónde mandar la imagen, y ella llega ahí paso a paso:
@@ -21,6 +22,8 @@ import com.camarasc.contracts.CameraSettings
 class CameraRig(
     private val manager: CameraManager,
     private val catalog: CameraCatalog,
+    /** Por qué no hay imagen; nulo cuando ya la hay. */
+    private val onTrouble: (PhoneIssue?) -> Unit,
 ) {
     private data class Wiring(
         val cameraId: String,
@@ -41,6 +44,8 @@ class CameraRig(
 
     /** Hay algo a medias: se sigue cuando la cámara avise. */
     private var busy = false
+    private var failures = 0
+    private var taken = false
     private var retired = mutableListOf<() -> Unit>()
 
     /** Con [surfaces] vacío, la cámara se apaga. [onReady] avisa cuando las salidas anteriores ya no se usan. */
@@ -61,7 +66,10 @@ class CameraRig(
         if (busy) return
         val target = wanted
         when {
-            target == null -> shutDown()
+            target == null -> {
+                shutDown()
+                forgetTrouble()
+            }
             device?.id != target.cameraId -> {
                 shutDown()
                 open(target.cameraId)
@@ -103,6 +111,7 @@ class CameraRig(
             wired?.surfaces?.forEach(request::addTarget)
             request.apply(settings, catalog.characteristics(camera.id))
             session?.setRepeatingRequest(request.build(), null, handler)
+            forgetTrouble()
         }
 
     private fun shutDown() {
@@ -117,12 +126,30 @@ class CameraRig(
      * Otra app puede quitarnos la cámara en cualquier momento: se vuelve a intentar en un rato. Android avisa hasta dos
      * veces del mismo tropiezo, así que solo hay un reintento pendiente.
      */
-    private fun recover(reason: String) {
+    private fun recover(
+        reason: String,
+        takenByOther: Boolean = false,
+    ) {
         Log.w(TAG, "Cámara interrumpida: $reason")
+        failures++
+        taken = taken || takenByOther
+        // Un tropiezo suelto se arregla solo en el siguiente intento: no vale la pena asustar con él.
+        if (taken) {
+            onTrouble(PhoneIssue.CAMERA_TAKEN)
+        } else if (failures > 1) {
+            onTrouble(PhoneIssue.CAMERA_FAILED)
+        }
         shutDown()
         busy = true
         handler.removeCallbacks(retry)
         handler.postDelayed(retry, RETRY_MS)
+    }
+
+    private fun forgetTrouble() {
+        if (failures == 0) return
+        failures = 0
+        taken = false
+        onTrouble(null)
     }
 
     private val retry =
@@ -135,7 +162,7 @@ class CameraRig(
         try {
             action()
         } catch (problem: CameraAccessException) {
-            recover(problem.message.orEmpty())
+            recover(problem.message.orEmpty(), problem.reason in busyReasons)
         } catch (problem: IllegalStateException) {
             recover(problem.message.orEmpty())
         } catch (problem: IllegalArgumentException) {
@@ -151,19 +178,20 @@ class CameraRig(
             advance()
         }
 
-        override fun onDisconnected(camera: CameraDevice) = lose(camera, "la tomó otra app")
+        override fun onDisconnected(camera: CameraDevice) = lose(camera, "la tomó otra app", takenByOther = true)
 
         override fun onError(
             camera: CameraDevice,
             error: Int,
-        ) = lose(camera, "error $error")
+        ) = lose(camera, "error $error", takenByOther = error == ERROR_CAMERA_IN_USE || error == ERROR_MAX_CAMERAS_IN_USE)
 
         private fun lose(
             camera: CameraDevice,
             reason: String,
+            takenByOther: Boolean,
         ) {
             camera.close()
-            if (opened === this) recover(reason)
+            if (opened === this) recover(reason, takenByOther)
         }
     }
 
@@ -186,5 +214,6 @@ class CameraRig(
     private companion object {
         const val TAG = "CamaraSC"
         const val RETRY_MS = 1_000L
+        val busyReasons = setOf(CameraAccessException.CAMERA_IN_USE, CameraAccessException.MAX_CAMERAS_IN_USE)
     }
 }

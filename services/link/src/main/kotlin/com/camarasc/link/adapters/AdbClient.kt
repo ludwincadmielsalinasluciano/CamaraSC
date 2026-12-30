@@ -34,7 +34,7 @@ class AdbClient(
     fun reverse(
         serial: String,
         port: Int,
-    ) = open().use { adb ->
+    ) = open(ANSWER_TIMEOUT_MS).use { adb ->
         adb.ask("host:transport:$serial")
         adb.ask("reverse:forward:tcp:$port;tcp:$port")
         adb.expectOkay()
@@ -45,15 +45,21 @@ class AdbClient(
         serial: String,
         command: String,
     ): String =
-        open().use { adb ->
+        open(ANSWER_TIMEOUT_MS).use { adb ->
             adb.ask("host:transport:$serial")
             adb.ask("shell:$command")
             adb.readAll()
         }
 
-    private fun open(): Connection {
+    /** Sin [answerTimeoutMs] espera para siempre: es lo que toca al vigilar, pero no al pedir algo. */
+    private fun open(answerTimeoutMs: Int = 0): Connection {
         val address = InetSocketAddress(InetAddress.getLoopbackAddress(), port)
-        return Connection(Socket().apply { connect(address, TIMEOUT_MS) })
+        val socket =
+            Socket().apply {
+                connect(address, TIMEOUT_MS)
+                soTimeout = answerTimeoutMs
+            }
+        return Connection(socket)
     }
 
     private class Connection(
@@ -84,6 +90,9 @@ class AdbClient(
     private companion object {
         const val DEFAULT_PORT = 5037
         const val TIMEOUT_MS = 1_000
+
+        /** Un teléfono trabado no debe dejar esperando a los demás. */
+        const val ANSWER_TIMEOUT_MS = 10_000
         const val WORD = 4
         const val HEX = 16
 

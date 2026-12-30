@@ -8,6 +8,7 @@ import android.util.Log
 import android.view.Surface
 import com.camarasc.contracts.CameraSettings
 import com.camarasc.contracts.PairingUri
+import com.camarasc.contracts.PhoneIssue
 import com.camarasc.contracts.VideoConfig
 import com.camarasc.phone.adapters.CameraCatalog
 import com.camarasc.phone.adapters.CameraRig
@@ -50,10 +51,14 @@ class CapturePipeline(
     interface Events {
         fun onScanned(invitation: PairingUri)
 
-        fun onEncoderRejected(plan: VideoPlan)
+        /** [issue] acaba de empezar o de terminar. Con el compresor fallando hay que volver a llamar a [arrange]. */
+        fun onTrouble(
+            issue: PhoneIssue,
+            present: Boolean,
+        )
     }
 
-    private val rig = CameraRig(manager, catalog)
+    private val rig = CameraRig(manager, catalog, ::onCameraTrouble)
     private var cameraId = ""
     private var deviceDegrees = 0
     private var qrReader: QrReader? = null
@@ -65,6 +70,11 @@ class CapturePipeline(
     @Volatile private var captureClock = CaptureClock()
 
     @Volatile private var encoder: VideoEncoder? = null
+
+    /** El que falló: aunque sirva para lo que se pide, hay que cambiarlo. */
+    private var broken: VideoEncoder? = null
+
+    val isSending get() = encoder != null
 
     @Volatile private var listener: PhoneSession? = null
 
@@ -100,6 +110,7 @@ class CapturePipeline(
     ) = onLoop {
         if (encoder !== this.encoder) return@onLoop
         videoParameters = parameters
+        events.onTrouble(PhoneIssue.ENCODER_FAILED, present = false)
         describeVideo()
         encoder.requestKeyframe()
     }
@@ -117,15 +128,27 @@ class CapturePipeline(
         bytesSent.addAndGet(frame.size)
     }
 
+    override fun onFailure(encoder: VideoEncoder) =
+        onLoop {
+            if (encoder !== this.encoder) return@onLoop
+            broken = encoder
+            events.onTrouble(PhoneIssue.ENCODER_FAILED, present = true)
+        }
+
+    private fun onCameraTrouble(issue: PhoneIssue?) =
+        listOf(PhoneIssue.CAMERA_TAKEN, PhoneIssue.CAMERA_FAILED).forEach { events.onTrouble(it, present = it == issue) }
+
     /** Deja el compresor que piden [settings] y entrega el anterior, que la cámara todavía puede estar usando. */
     private fun replaceEncoder(settings: CameraSettings?): VideoEncoder? {
         val previous = encoder
-        if (settings != null && previous?.plan == VideoPlan.of(settings)) {
-            previous.setBitrate(settings.effectiveBitrateKbps())
+        val healthy = previous.takeIf { it !== broken }
+        if (settings != null && healthy?.plan == VideoPlan.of(settings)) {
+            healthy.setBitrate(settings.effectiveBitrateKbps())
             return null
         }
         videoParameters = null
         captureClock = CaptureClock()
+        broken = null
         encoder = settings?.let(::openEncoder)
         return previous
     }
@@ -143,7 +166,7 @@ class CapturePipeline(
                 failure
             }
         Log.e("CamaraSC", "El compresor no abrió con $plan", problem)
-        events.onEncoderRejected(plan)
+        events.onTrouble(PhoneIssue.ENCODER_FAILED, present = true)
         return null
     }
 
@@ -151,9 +174,13 @@ class CapturePipeline(
         if (wanted == (microphone != null)) return
         microphone?.close()
         microphone = null
-        if (!wanted) return
+        if (!wanted) return events.onTrouble(PhoneIssue.MICROPHONE_FAILED, present = false)
         listener?.send(Microphone.config)
-        microphone = Microphone { samples, timeUs -> listener?.sendAudio(samples, timeUs) }
+        microphone =
+            Microphone(
+                onSamples = { samples, timeUs -> listener?.sendAudio(samples, timeUs) },
+                onTrouble = { events.onTrouble(PhoneIssue.MICROPHONE_FAILED, it) },
+            )
     }
 
     private fun describeVideo() {

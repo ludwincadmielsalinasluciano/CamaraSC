@@ -3,6 +3,7 @@ package com.camarasc.studio.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -11,8 +12,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberWindowState
 import com.camarasc.control.app.runControl
 import com.camarasc.control.ports.ServiceSpec
 import com.camarasc.link.app.runLink
@@ -24,6 +25,7 @@ import com.camarasc.studio.adapters.WindowsOutputSetup
 import com.camarasc.studio.ui.BrandPainter
 import com.camarasc.studio.ui.StudioScreen
 import com.camarasc.studio.ui.darkenTitleBar
+import com.camarasc.studio.ui.letAnotherWindowForward
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.awt.Dimension
@@ -64,14 +66,20 @@ private fun services(): List<ServiceSpec> {
 private fun runStudio() {
     val folder = DataFolder.current()
     val single = SingleWindow(folder)
-    if (!single.claim()) return
+    if (!single.claim()) {
+        letAnotherWindowForward()
+        return single.call()
+    }
     application {
         val scope = rememberCoroutineScope()
         val model = remember { StudioModel(scope, WindowsOutputSetup(ProgramFiles.native)) { ControlKeeper(folder, it) } }
-        var visible by remember { mutableStateOf(true) }
+        val window = remember { WindowControl() }
+        var quitting by remember { mutableStateOf(false) }
 
         fun quit() {
-            visible = false
+            if (quitting) return
+            quitting = true
+            window.visible = false
             scope.launch {
                 model.shutDown()
                 exitApplication()
@@ -79,37 +87,53 @@ private fun runStudio() {
         }
         LaunchedEffect(Unit) {
             while (true) {
-                if (single.wasCalled()) visible = true
+                if (single.wasCalled() && !quitting) window.bringForward()
                 delay(CALL_CHECK_MS)
             }
         }
         // Cerrar la ventana no corta la transmisión: el programa sigue junto al reloj.
-        Tray(BrandPainter, tooltip = "CamaraSC", onAction = { visible = true }) {
-            Item("Abrir CamaraSC") { visible = true }
+        Tray(BrandPainter, tooltip = "CamaraSC", onAction = window::bringForward) {
+            Item("Abrir CamaraSC", onClick = window::bringForward)
             Item("Salir") { quit() }
         }
-        StudioWindow(model, visible, onHide = { visible = false }, onQuit = ::quit)
+        StudioWindow(model, window, onQuit = ::quit)
+    }
+}
+
+/** Dónde está la ventana: a la vista, minimizada o escondida junto al reloj. */
+private class WindowControl {
+    val state = WindowState(size = startSize())
+    var visible by mutableStateOf(true)
+
+    /** Cada llamada la pone encima de las demás, aunque ya estuviera a la vista. */
+    var calls by mutableIntStateOf(0)
+        private set
+
+    fun bringForward() {
+        visible = true
+        state.isMinimized = false
+        calls++
     }
 }
 
 @Composable
 private fun StudioWindow(
     model: StudioModel,
-    visible: Boolean,
-    onHide: () -> Unit,
+    control: WindowControl,
     onQuit: () -> Unit,
 ) = Window(
-    onCloseRequest = onHide,
-    visible = visible,
+    onCloseRequest = { control.visible = false },
+    visible = control.visible,
     title = "CamaraSC",
     icon = BrandPainter,
-    state = rememberWindowState(size = remember { startSize() }),
+    state = control.state,
 ) {
+    LaunchedEffect(control.calls) { if (control.calls > 0) window.toFront() }
     LaunchedEffect(window) {
         window.minimumSize = Dimension(MIN_WIDTH, MIN_HEIGHT)
         darkenTitleBar(window.windowHandle)
     }
-    StudioScreen(model, visible, openPreview = ::SharedPreview, onQuit = onQuit)
+    StudioScreen(model, control.visible, openPreview = ::SharedPreview, onQuit = onQuit)
 }
 
 /** Abre amplia, pero siempre dentro de la pantalla y sin tapar la barra de tareas. */

@@ -25,6 +25,9 @@ sealed interface SessionEnd {
         val reason: Rejection,
     ) : SessionEnd
 
+    /** Ahí hay una PC, pero no es la que este teléfono conoce. */
+    data object Stranger : SessionEnd
+
     /** Se cortó, o no se pudo conectar. */
     data class Lost(
         val problem: String,
@@ -75,6 +78,8 @@ class PhoneSession(
                     else -> SessionEnd.Rejected(Rejection.VERSION)
                 }
             }
+        } catch (_: StrangerException) {
+            SessionEnd.Stranger
         } catch (problem: IOException) {
             SessionEnd.Lost(problem.message ?: problem.javaClass.simpleName)
         } finally {

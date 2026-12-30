@@ -1,6 +1,7 @@
 package com.camarasc.link.app
 
 import com.camarasc.contracts.AppState
+import com.camarasc.contracts.PHONE_LINK_PORT
 import com.camarasc.contracts.Role
 import com.camarasc.link.adapters.AdbClient
 import com.camarasc.link.adapters.AdbServer
@@ -23,7 +24,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.logging.Logger
 
-private const val PHONE_PORT = 9960
 private const val ENGINE_PIPE = """\\.\pipe\CamaraSC.Media"""
 private const val TICK_MS = 250L
 private const val TICKS_PER_SECOND = 4
@@ -35,14 +35,10 @@ private fun listenAddress(): InetAddress = InetAddress.getByName(System.getenv("
 /** Las pruebas no usan el cable: invitarían al teléfono de verdad que esté conectado. */
 private fun usesCable() = System.getenv("CAMARASC_USB") != "no"
 
-private fun inviteByCable(
-    service: LinkService,
+private fun UsbInviter.watchCable(
     adb: AdbServer,
     log: Logger,
-): AdbUsbPhones {
-    val inviter = UsbInviter(service, PHONE_PORT)
-    return AdbUsbPhones(AdbClient(), adb, log, inviter::onPlugged).also(inviter::use)
-}
+) = AdbUsbPhones(AdbClient(), adb, log, ::onPlugged).also(::use)
 
 private fun newSecret(): String =
     Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(SECRET_BYTES).also(SecureRandom()::nextBytes))
@@ -60,7 +56,8 @@ fun runLink(nativeFolder: Path?) {
     lateinit var service: LinkService
     lateinit var control: ControlClient
     val pipe = EnginePipe(ENGINE_PIPE) { service.introducePhones() }
-    service = LinkService(book, desk, identity.fingerprint, PHONE_PORT, pipe, log) { control.send(it) }
+    service = LinkService(book, desk, identity.fingerprint, PHONE_LINK_PORT, pipe, log) { control.send(it) }
+    val inviter = UsbInviter(service, PHONE_LINK_PORT)
     val listener =
         object : ControlClient.Listener {
             override fun onState(state: AppState) = if (state.closing) closing.countDown() else service.follow(state)
@@ -69,11 +66,11 @@ fun runLink(nativeFolder: Path?) {
         }
     control = ControlClient(folder, Role.LINK, listener)
 
-    val doorway = identity.openServer(listenAddress(), PHONE_PORT)
-    val server = PhoneServer(doorway, book, computerName(), { LanAddresses.list().map { it.ip } }, log, service::serve)
+    val doorway = identity.openServer(listenAddress(), PHONE_LINK_PORT)
+    val server = PhoneServer(doorway, book, computerName(), { LanAddresses.list().map { it.ip } }, log, inviter::onKnock, service::serve)
     server.start()
     val adb = AdbServer(AdbServer.findProgram(nativeFolder), folder.adbOwnership, log)
-    val usbPhones = if (usesCable()) inviteByCable(service, adb, log) else null
+    val usbPhones = if (usesCable()) inviter.watchCable(adb, log) else null
     val ticker = startTicker(service, pipe, control, closing)
 
     closing.await()

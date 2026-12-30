@@ -16,6 +16,13 @@ struct ViewTransform {
     Point apply(Point p) const { return {xx * p.x + xy * p.y + x0, yx * p.x + yy * p.y + y0}; }
 };
 
+/// Qué parte de la imagen, ya derecha, cabe en la salida a lo ancho y a lo alto. Menos de 1: sobra, y se puede mover.
+struct Visible {
+    float x = 1;
+    float y = 1;
+};
+Visible visiblePart(Size source, int sourceRotation, Size output, const View& view);
+
 /// `sourceRotation` es lo que hay que girar la imagen del teléfono para verla derecha.
 ViewTransform makeTransform(Size source, int sourceRotation, Size output, const View& view);
 

@@ -1,15 +1,20 @@
 #include "PhoneSource.h"
 
 #include <obs-module.h>
+#include <util/platform.h>
 
 namespace camarasc::obs {
 
 namespace {
 constexpr uint32_t kReadTimeoutMs = 100;
 constexpr std::chrono::milliseconds kReconnect{300};
-constexpr uint64_t kNsPerUs = 1000;
+constexpr int64_t kNsPerUs = 1000;
+constexpr int64_t kNsPerS = 1'000'000'000;
 
-uint64_t captureTimeNs(const FrameInfo& info) { return static_cast<uint64_t>(info.captureUs + info.clockOffsetUs) * kNsPerUs; }
+int64_t captureTimeNs(const FrameInfo& info) { return (info.captureUs + info.clockOffsetUs) * kNsPerUs; }
+
+/// La imagen de espera la dibuja el motor: no viene de ningún teléfono y no dice nada de su retraso.
+bool isFromPhone(const FrameInfo& info) { return info.clockOffsetUs != 0; }
 
 bool isWholeNv12(const FrameInfo& info, size_t bytes) {
     return info.format == FrameFormat::Nv12 && info.width > 0 && info.stride >= info.width &&
@@ -69,21 +74,24 @@ void PhoneSource::showVideo(const FrameInfo& info, const std::vector<uint8_t>& d
     frame.width = info.width;
     frame.height = info.height;
     frame.format = VIDEO_FORMAT_NV12;
-    frame.timestamp = captureTimeNs(info);
+    frame.timestamp = static_cast<uint64_t>(captureTimeNs(info));
     video_format_get_parameters_for_format(VIDEO_CS_709, VIDEO_RANGE_PARTIAL, frame.format, frame.color_matrix, frame.color_range_min,
                                            frame.color_range_max);
+    if (isFromPhone(info)) lipSync_.onVideo(captureTimeNs(info), static_cast<int64_t>(os_gettime_ns()));
     obs_source_output_video(source_, &frame);
 }
 
 void PhoneSource::playAudio(const FrameInfo& info, const std::vector<uint8_t>& data) {
-    if (!isPcm(info, data.size())) return;
+    if (!isPcm(info, data.size()) || info.stride == 0) return;
+    const auto time = lipSync_.onAudio(captureTimeNs(info), info.width * kNsPerS / info.stride);
+    if (!time) return;
     obs_source_audio audio{};
     audio.data[0] = data.data();
     audio.frames = info.width;
     audio.speakers = info.height == 1 ? SPEAKERS_MONO : SPEAKERS_STEREO;
     audio.format = AUDIO_FORMAT_16BIT;
     audio.samples_per_sec = info.stride;
-    audio.timestamp = captureTimeNs(info);
+    audio.timestamp = static_cast<uint64_t>(*time);
     obs_source_output_audio(source_, &audio);
 }
 

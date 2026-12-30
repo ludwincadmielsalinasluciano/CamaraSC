@@ -2,6 +2,9 @@
 // Sin marcas de exportación el enlazador exporta todas las funciones, que es lo que se necesita aquí.
 
 #include <obs-module.h>
+#include <util/platform.h>
+
+#include <chrono>
 
 #include "FakeObs.h"
 
@@ -19,6 +22,7 @@ void obs_register_source_s(const obs_source_info* info, size_t size) {
     state.source = info;
     state.sizeMatches = size == sizeof(obs_source_info);
 }
+uint64_t os_gettime_ns() { return static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()); }
 void obs_source_set_async_unbuffered(obs_source_t*, bool unbuffered) { state.unbuffered = unbuffered; }
 bool video_format_get_parameters_for_format(video_colorspace, video_range_type, video_format, float*, float*, float*) { return true; }
 void obs_source_output_video(obs_source_t*, const obs_source_frame* frame) {

@@ -31,6 +31,9 @@ class LinkService(
     private val sources = ConcurrentHashMap<String, Int>()
     private val nextSource = AtomicInteger(1)
 
+    /** La última invitación con la que llegó cada teléfono. */
+    private val codes = ConcurrentHashMap<String, String>()
+
     @Volatile private var state = AppState()
 
     /** Atiende a un teléfono hasta que se vaya. Si ya estaba conectado, esta conexión reemplaza a la anterior. */
@@ -40,6 +43,7 @@ class LinkService(
         channel: PacketChannel,
     ) {
         val id = accepted.phone.id
+        accepted.code?.let { codes[id] = it }
         val connection = PhoneConnection(accepted.phone, sourceOf(id), transport, channel, sink, ::onPhoneChanged)
         connections.put(id, connection)?.close()
         log.info("Se conectó ${accepted.phone.name} por $transport")
@@ -74,8 +78,14 @@ class LinkService(
     /** El texto que lleva a un teléfono a esta PC. */
     fun invitation(
         host: String,
-        code: String = desk.issue().code,
+        code: String,
     ) = PairingUri(host, port, fingerprint, code).toString()
+
+    /** Un código aparte del que se ve en pantalla, para invitar a un teléfono en particular. */
+    fun newCode(): String = desk.issue().code
+
+    /** Las invitaciones de los teléfonos que están conectados ahora. */
+    fun codesInUse(): Set<String> = connections.keys.mapNotNull(codes::get).toSet()
 
     private fun onPhoneChanged() {
         applyCameras()

@@ -12,10 +12,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 
 /** Lo que la ventana sabe además del estado que reparte `control`. */
 data class SetupState(
@@ -64,12 +63,8 @@ class StudioModel(
 
     fun installVirtualCamera() = install(setup::installVirtualCamera)
 
-    /** Pide cerrar todo y espera a que `control` se despida. */
-    suspend fun shutDown() {
-        control.send(ControlMessage.Shutdown)
-        withTimeoutOrNull(CLOSE_TIMEOUT_MS) { received.first { it == null } }
-        control.close()
-    }
+    /** Cierra todos los servicios y espera a que terminen. */
+    suspend fun shutDown() = withContext(Dispatchers.IO) { control.shutDown() }
 
     private fun install(action: () -> SetupResult) {
         if (setupStatus.value.working) return
@@ -78,9 +73,5 @@ class StudioModel(
             val result = action()
             setupStatus.value = SetupState(setup.obsPluginInstalled(), setup.virtualCameraInstalled(), result = result)
         }
-    }
-
-    private companion object {
-        const val CLOSE_TIMEOUT_MS = 6_000L
     }
 }

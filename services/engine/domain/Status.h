@@ -3,6 +3,7 @@
 
 #include "domain/RateMeter.h"
 #include "domain/Settings.h"
+#include "domain/ViewTransform.h"
 
 namespace camarasc::engine {
 
@@ -10,6 +11,7 @@ namespace camarasc::engine {
 struct Status {
     RateMeter::Reading rate;
     Size source;
+    Visible visible;
     std::string decoder;
     bool waitingKeyframe = false;
     bool programInUse = false;

@@ -19,6 +19,9 @@ interface MediaSink {
 
 /** Los teléfonos conectados por cable. */
 interface UsbPhones {
+    /** Los números de serie de los que están conectados ahora. */
+    val present: Set<String>
+
     /** Hace que el teléfono llegue a la PC por el cable y le abre la app con [invitation]. */
     fun invite(
         serial: String,

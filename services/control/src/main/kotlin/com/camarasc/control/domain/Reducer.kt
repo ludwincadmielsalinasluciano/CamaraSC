@@ -17,9 +17,7 @@ fun ControlState.after(message: ControlMessage): ControlState =
         is ControlMessage.SetView -> choose { copy(view = message.view.withinLimits()) }
         is ControlMessage.SetOutput -> choose { copy(output = message.output.withinLimits()) }
         is ControlMessage.SetCamera ->
-            ifKnown(
-                message.phoneId,
-            ) { choose { copy(cameras = cameras + (message.phoneId to message.settings)) } }
+            ifKnown(message.phoneId) { choose { copy(cameras = cameras + (message.phoneId to message.settings)) } }
         is ControlMessage.SelectSource -> ifKnown(message.phoneId) { choose { copy(phone = message.phoneId) } }
         is ControlMessage.ForgetPhone -> ifKnown(message.phoneId) { forget(message.phoneId) }
         is ControlMessage.LinkReport -> withPhonesOf(message)
@@ -37,9 +35,6 @@ fun Role.maySend(message: ControlMessage): Boolean =
     }
 
 private fun ControlState.choose(change: UserChoices.() -> UserChoices) = copy(choices = choices.change())
-
-private fun ControlState.setCamera(message: ControlMessage.SetCamera) =
-    choose { copy(cameras = cameras + (message.phoneId to message.settings)) }
 
 private fun ControlState.ifKnown(
     phoneId: String,

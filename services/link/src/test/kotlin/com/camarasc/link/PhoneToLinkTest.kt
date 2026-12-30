@@ -7,6 +7,7 @@ import com.camarasc.contracts.Capabilities
 import com.camarasc.contracts.ControlMessage
 import com.camarasc.contracts.PacketHeader
 import com.camarasc.contracts.PacketType
+import com.camarasc.contracts.PairingUri
 import com.camarasc.contracts.PhoneMessage
 import com.camarasc.contracts.Rejection
 import com.camarasc.contracts.Transport
@@ -16,13 +17,17 @@ import com.camarasc.contracts.getLong
 import com.camarasc.link.adapters.TlsIdentity
 import com.camarasc.link.app.LinkService
 import com.camarasc.link.app.PhoneServer
+import com.camarasc.link.app.UsbInviter
 import com.camarasc.link.domain.PairingDesk
 import com.camarasc.link.domain.PhoneBook
 import com.camarasc.link.ports.MediaSink
+import com.camarasc.link.ports.UsbPhones
+import com.camarasc.phonelink.CableBell
 import com.camarasc.phonelink.Computer
 import com.camarasc.phonelink.PhoneSession
 import com.camarasc.phonelink.SessionEnd
 import java.net.InetAddress
+import java.net.ServerSocket
 import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -35,6 +40,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -103,7 +109,24 @@ class PhoneToLinkTest {
 
     @Volatile private var report: ControlMessage.LinkReport? = null
     private val service = LinkService(book, desk, identity.fingerprint, server.localPort, engine, log) { report = it }
-    private val phones = PhoneServer(server, book, "PC de prueba", { listOf("192.168.1.20") }, log, service::serve).also { it.start() }
+    private val invited = CopyOnWriteArrayList<Pair<String, String>>()
+    private val cable =
+        object : UsbPhones {
+            override var present = emptySet<String>()
+
+            override fun invite(
+                serial: String,
+                port: Int,
+                invitation: String,
+            ) {
+                invited += serial to PairingUri.parse(invitation)!!.code
+            }
+        }
+
+    @Volatile private var nowMs = 1_000_000L
+    private val inviter = UsbInviter(service, server.localPort) { nowMs }.also { it.use(cable) }
+    private val phones =
+        PhoneServer(server, book, "PC de prueba", { listOf("192.168.1.20") }, log, inviter::onKnock, service::serve).also { it.start() }
 
     private fun eventually(condition: () -> Boolean) {
         val deadline = System.nanoTime() + 5_000_000_000
@@ -191,8 +214,41 @@ class PhoneToLinkTest {
     @Test
     fun `el teléfono no le habla a una PC que no es la suya`() {
         val end = FakePhone(code = desk.issue().code, pin = "00".repeat(32)).awaitEnd()
-        assertIs<SessionEnd.Lost>(end)
+        assertEquals(SessionEnd.Stranger, end)
         assertTrue(book.all().isEmpty())
+    }
+
+    @Test
+    fun `un teléfono sin PC toca por el cable y recibe otra invitación`() {
+        cable.present = setOf("A34")
+        inviter.onPlugged("A34")
+        val phone = FakePhone(code = invited.single().second)
+        phone.awaitWelcome()
+        eventually { service.codesInUse().isNotEmpty() }
+
+        // Mientras siga conectado no se le molesta: otra invitación le cortaría la imagen.
+        nowMs += 10_000
+        assertTrue(CableBell.ring(server.localPort))
+        cable.present = setOf("A34", "G82")
+        assertTrue(CableBell.ring(server.localPort))
+        eventually { invited.size == 2 }
+        assertEquals("G82", invited.last().first)
+
+        service.follow(AppState(forgotten = setOf("a34")))
+        phone.awaitEnd()
+        cable.present = setOf("A34")
+        nowMs += 10_000
+        repeat(3) { assertTrue(CableBell.ring(server.localPort)) }
+        eventually { invited.size == 3 }
+        Thread.sleep(100)
+        assertEquals(listOf("A34", "G82", "A34"), invited.map { it.first }, "Tocar varias veces seguidas invita una sola vez")
+        FakePhone(code = invited.last().second).also { it.awaitWelcome() }.session.close()
+    }
+
+    @Test
+    fun `si no hay una PC del otro lado del cable, tocar no hace nada`() {
+        val nobody = ServerSocket(0).use { it.localPort }
+        assertFalse(CableBell.ring(nobody))
     }
 
     @Test

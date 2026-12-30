@@ -2,7 +2,9 @@ package com.camarasc.studio.domain
 
 import com.camarasc.contracts.AppState
 import com.camarasc.contracts.CameraDescription
+import com.camarasc.contracts.CameraSettings
 import com.camarasc.contracts.Phone
+import com.camarasc.contracts.PhoneIssue
 import com.camarasc.contracts.Thermal
 import com.camarasc.contracts.Transport
 import com.camarasc.contracts.WhiteBalance
@@ -16,12 +18,27 @@ private const val CM_PER_M = 100
 private const val INFINITY_DIOPTERS = 0.01f
 
 /** Qué está pasando, en una frase. */
-fun AppState?.headline(): String =
-    when {
-        this == null -> "Abriendo…"
-        activeOne?.connected == true && (engine?.fps ?: 0.0) > 0 -> "Al aire"
-        activeOne?.connected == true -> "Esperando video de ${activeOne?.name}"
-        else -> "Sin teléfono"
+fun AppState?.headline(): String {
+    if (this == null) return "Abriendo…"
+    val phone = activeOne?.takeIf { it.connected } ?: return "Sin teléfono"
+    val issue = phone.status?.issue
+    return when {
+        issue != null -> issue.explain(phone.name, cameras[phone.id] ?: CameraSettings())
+        (engine?.fps ?: 0.0) > 0 -> "Al aire"
+        else -> "Esperando video de ${phone.name}"
+    }
+}
+
+private fun PhoneIssue.explain(
+    phone: String,
+    asked: CameraSettings,
+): String =
+    when (this) {
+        PhoneIssue.CAMERA_TAKEN -> "Otra app está usando la cámara de $phone"
+        PhoneIssue.CAMERA_FAILED -> "La cámara de $phone no responde"
+        PhoneIssue.ENCODER_FAILED -> "$phone no pudo con ${asked.height}p a ${asked.fps}: elige menos"
+        PhoneIssue.TOO_SLOW -> "Al aire, pero $phone no alcanza ${asked.height}p a ${asked.fps}: elige menos resolución"
+        PhoneIssue.MICROPHONE_FAILED -> "Al aire, pero el micrófono de $phone no responde"
     }
 
 fun Phone.connectionLabel(): String =

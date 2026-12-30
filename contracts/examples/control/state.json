@@ -63,6 +63,8 @@
       "dropped": 0,
       "width": 1920,
       "height": 1080,
+      "visibleX": 0.5,
+      "visibleY": 1.0,
       "decoder": "H.264 (tarjeta de video)",
       "waitingKeyframe": false,
       "obsInUse": true,

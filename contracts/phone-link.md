@@ -22,6 +22,14 @@ El teléfono presenta `code` en su `hello`. La PC responde con `welcome` y una c
 
 Quien entrega una invitación por el enlace `camarasc://` puede ser el cable o cualquier otra app del teléfono. Por eso el teléfono **pregunta** antes de aceptar una PC que no conoce. Un código escaneado con la cámara no necesita esa pregunta.
 
+### Volver a invitar por el cable
+
+`adb` avisa cuando se conecta un teléfono, pero no cuando el usuario abre la app con el cable ya puesto ni cuando la PC lo acaba de olvidar. Para eso, un teléfono **sin PC** toca a la puerta: abre la conexión por el cable, manda `knock` y se va.
+
+- El teléfono todavía no sabe con quién habla, así que acepta cualquier certificado, `knock` no dice nada de él y no toma en cuenta la respuesta.
+- La PC contesta `rejected` (`not-paired`) y, solo si el aviso llegó por el cable, manda otra invitación **por `adb`**, como siempre. El usuario decide en el teléfono.
+- La PC no invita a los teléfonos que ya están conectados, ni más de una vez cada 3 segundos. El teléfono no insiste después de un «No».
+
 ## Paquete
 
 Cabecera de 16 bytes, little-endian, seguida del contenido:
@@ -55,11 +63,12 @@ El campo `type` dice cuál es. Hay un ejemplo de cada uno en [`examples/phone/`]
 | Mensaje | Sentido | Para qué |
 |---|---|---|
 | `hello` | teléfono → PC | Presentarse, con `code` o `key` |
+| `knock` | teléfono → PC | Avisar por el cable que hay un teléfono sin PC |
 | `welcome` | PC → teléfono | Aceptado |
 | `rejected` | PC → teléfono | Rechazado, con motivo |
-| `capabilities` | teléfono → PC | Qué cámaras y controles tiene |
+| `capabilities` | teléfono → PC | Qué cámaras y controles tiene. En cada tamaño, `speeds` son los cuadros por segundo que sostiene; si no viene, vale `maxFps` |
 | `camera.apply` | PC → teléfono | Ajustes que debe usar |
-| `phone.status` | teléfono → PC | Batería, temperatura, cuadros por segundo y perdidos |
+| `phone.status` | teléfono → PC | Batería, temperatura, cuadros por segundo y perdidos. `issue` dice qué falla: `camera-taken`, `camera-failed`, `encoder-failed`, `too-slow` o `microphone-failed` |
 | `keyframe.request` | PC → teléfono | Pedir un cuadro completo |
 
 ## Atrasos

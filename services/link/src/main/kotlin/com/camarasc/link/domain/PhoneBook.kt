@@ -19,6 +19,8 @@ sealed interface Admission {
         val phone: KnownPhone,
         /** Clave nueva para el teléfono, si se acaba de emparejar. */
         val newKey: String? = null,
+        /** La invitación con la que llegó, si traía una. */
+        val code: String? = null,
     ) : Admission
 
     data class Refused(
@@ -43,7 +45,7 @@ class PhoneBook(
         if (hello.protocol != PHONE_LINK_VERSION) return Admission.Refused(Rejection.VERSION)
         val known = phones[hello.deviceId]
         val key = hello.key
-        if (known != null && key != null && sameHash(known.keyHash, hash(key))) return Admission.Accepted(known)
+        if (known != null && key != null && sameHash(known.keyHash, hash(key))) return Admission.Accepted(known, code = hello.code)
         val code = hello.code ?: return Admission.Refused(Rejection.NOT_PAIRED)
         return if (desk.redeem(code)) pair(hello) else Admission.Refused(Rejection.CODE_EXPIRED)
     }
@@ -56,7 +58,7 @@ class PhoneBook(
         val phone = KnownPhone(hello.deviceId, hello.deviceName.take(MAX_NAME).ifBlank { "Teléfono" }, hash(key))
         phones[phone.id] = phone
         save(all())
-        return Admission.Accepted(phone, key)
+        return Admission.Accepted(phone, key, hello.code)
     }
 
     private fun hash(key: String): String =

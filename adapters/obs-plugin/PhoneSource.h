@@ -5,6 +5,7 @@
 #include <thread>
 #include <vector>
 
+#include "LipSync.h"
 #include "framebus/FrameBus.h"
 
 struct obs_source;
@@ -33,6 +34,7 @@ private:
     void playAudio(const FrameInfo& info, const std::vector<uint8_t>& data);
 
     obs_source* source_;
+    LipSync lipSync_;
     std::atomic<bool> running_{true};
     std::thread video_;
     std::thread audio_;
