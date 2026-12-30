@@ -32,7 +32,7 @@ class ControlClient(
 
     @Volatile private var open = true
 
-    @Volatile private var connection: Connection? = null
+    @Volatile private var live: Connection? = null
 
     @Volatile private var lastSeen = System.nanoTime()
 
@@ -40,7 +40,7 @@ class ControlClient(
     private var owner: RunInfo? = null
     private val worker = thread(name = "control-client", isDaemon = true) { keepConnected() }
 
-    val isConnected get() = connection != null
+    val isConnected get() = live != null
 
     /** Cuánto lleva sin poder hablar con `control`. */
     val lostForMs: Long get() = if (isConnected) 0 else TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - lastSeen)
@@ -50,7 +50,7 @@ class ControlClient(
 
     /** Falso si no hay conexión; el mensaje se pierde, porque al volver llega el estado completo. */
     fun send(message: ControlMessage): Boolean {
-        val current = connection?.takeIf { it.isOpen } ?: return false
+        val current = live?.takeIf { it.isOpen } ?: return false
         current.send(message.toJson())
         return true
     }
@@ -58,7 +58,7 @@ class ControlClient(
     override fun close() {
         open = false
         worker.interrupt()
-        connection?.close()
+        live?.close()
     }
 
     private fun keepConnected() {
@@ -79,13 +79,9 @@ class ControlClient(
     }
 
     private fun stayWith(candidate: Connection) {
-        if (!candidate.connectBlocking(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) return
-        connection = candidate
-        candidate.send(ControlMessage.Hello(role).toJson())
+        if (!candidate.connectBlocking(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) return candidate.close()
         listener.onConnected()
         candidate.closed.await()
-        lastSeen = System.nanoTime()
-        connection = null
         listener.onLost()
     }
 
@@ -100,7 +96,11 @@ class ControlClient(
             connectionLostTimeout = 0 // Dentro de la PC, si el otro programa se cierra se nota al instante.
         }
 
-        override fun onOpen(handshake: ServerHandshake) = Unit
+        /** Primero el saludo: `control` ignora lo que llega de quien todavía no dijo quién es. */
+        override fun onOpen(handshake: ServerHandshake) {
+            send(ControlMessage.Hello(role).toJson())
+            live = this
+        }
 
         override fun onMessage(message: String) {
             (parseControlMessage(message) as? ControlMessage.State)?.let { listener.onState(it.state) }
@@ -110,7 +110,13 @@ class ControlClient(
             code: Int,
             reason: String,
             remote: Boolean,
-        ) = closed.countDown()
+        ) {
+            if (live === this) {
+                lastSeen = System.nanoTime()
+                live = null
+            }
+            closed.countDown()
+        }
 
         override fun onError(problem: Exception) = Unit // Siempre le sigue onClose.
     }

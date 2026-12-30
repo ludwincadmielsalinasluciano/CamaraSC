@@ -21,6 +21,7 @@ subprojects {
     }
 
     tasks.withType<Test>().configureEach {
+        timeout = java.time.Duration.ofMinutes(5) // Una prueba trabada debe fallar, no esperar para siempre.
         jvmArgs("--enable-native-access=ALL-UNNAMED")
         testLogging {
             events("failed", "skipped")

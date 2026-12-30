@@ -21,6 +21,7 @@ import java.nio.file.Files
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import java.util.logging.Logger
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -58,9 +59,8 @@ class ControlServiceTest {
     private val launched = CopyOnWriteArrayList<FakeService>()
     private val service = newService()
 
-    private fun newService(): ControlService {
+    private fun newService(specs: List<ServiceSpec> = listOf(ServiceSpec("engine", listOf("engine")))): ControlService {
         val launcher = ServiceLauncher { FakeService().also(launched::add) }
-        val specs = listOf(ServiceSpec("engine", listOf("engine")))
         return ControlService(folder, FileChoicesStore(folder.choicesFile), specs, launcher, Logger.getAnonymousLogger())
     }
 
@@ -69,6 +69,9 @@ class ControlServiceTest {
         while (!condition() && System.nanoTime() < deadline) Thread.sleep(5)
         assertTrue(condition(), "No pasó a tiempo")
     }
+
+    /** Con límite: si el aviso de cerrar se pierde, la prueba falla en vez de esperar para siempre. */
+    private fun ControlService.awaitCloseInTime() = CompletableFuture.runAsync(::awaitClose).get(20, TimeUnit.SECONDS)
 
     @AfterTest
     fun `limpiar la carpeta de la prueba`() {
@@ -89,7 +92,7 @@ class ControlServiceTest {
         studio.connection.send(ControlMessage.Shutdown)
         eventually { engine.state?.closing == true }
         launched.single().finished.complete(0)
-        service.awaitClose()
+        service.awaitCloseInTime()
         assertEquals(null, RunInfo.load(folder))
         assertTrue(FileChoicesStore(folder.choicesFile).load().view.mirror)
         listOf(studio, engine).forEach { it.connection.close() }
@@ -109,7 +112,7 @@ class ControlServiceTest {
                     ?.let { it.running && it.restarts == 1 } == true
         }
         studio.connection.send(ControlMessage.Shutdown)
-        service.awaitClose()
+        service.awaitCloseInTime()
         assertTrue(launched[1].killed)
         assertEquals(2, launched.size)
         studio.connection.close()
@@ -123,16 +126,30 @@ class ControlServiceTest {
         eventually { studio.state != null && engine.state != null }
         assertFalse(engine.connection.isOrphan)
         studio.connection.send(ControlMessage.Shutdown)
-        service.awaitClose()
+        service.awaitCloseInTime()
+
+        eventually { studio.state?.closing == true }
 
         val next = newService()
         next.start()
-        eventually { engine.connection.isOrphan && studio.connection.isConnected }
+        eventually { engine.connection.isOrphan && studio.state?.closing == false }
         assertFalse(engine.connection.isConnected)
         assertFalse(studio.connection.isOrphan)
         studio.connection.send(ControlMessage.Shutdown)
-        next.awaitClose()
+        next.awaitCloseInTime()
         listOf(studio, engine).forEach { it.connection.close() }
+    }
+
+    @Test
+    fun `lo que se manda apenas hay conexión no se pierde`() {
+        // Es cuestión de microsegundos: una sola conexión casi siempre sale bien, aunque el orden esté mal.
+        repeat(40) {
+            val quick = newService(specs = emptyList()).apply { start() }
+            val studio = Client(folder, Role.STUDIO)
+            while (!studio.connection.send(ControlMessage.Shutdown)) Thread.onSpinWait()
+            quick.awaitCloseInTime()
+            studio.connection.close()
+        }
     }
 
     @Test

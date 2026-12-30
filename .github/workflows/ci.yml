@@ -16,6 +16,7 @@ jobs:
   kotlin:
     name: Kotlin y Android
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -31,6 +32,7 @@ jobs:
   nativo:
     name: Motor, plugin de OBS y cámara virtual
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
